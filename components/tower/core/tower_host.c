@@ -20,11 +20,12 @@ bool tower_host_on(void) { return unanswered < gone; }
 
 void tower_host_up(const uint8_t *ip, size_t size)
 {
+	static const char hex[] = "0123456789abcdef";	/* (the cell stands still meanwhile: snprintf() is too slow) */
 	tower_host_count.up++;
 	for (size_t at = 0; at < size; at += 24) {
 		char line[56];
 		int n = snprintf(line, sizeof(line), at ? "ip-" : "ip+");
-		for (size_t i = at; i < size && i < at + 24; i++) n += snprintf(line + n, 3, "%02x", ip[i]);
+		for (size_t i = at; i < size && i < at + 24; i++) line[n++] = hex[ip[i] >> 4], line[n++] = hex[ip[i] & 15];
 		line[n++] = '\n';
 		(void)sdr_console_write(line, (size_t)n);
 	}

@@ -54,8 +54,8 @@ static struct {
 	int64_t step;				/* the crystal's error, in 1e-9 cycles a subframe */
 	double tune;				/* ... and 1 us of true time in the clock's; Hz: the devices' carrier over the receiver's */
 	double hz;
-	uint32_t missed, most, ready;		/* subframes not made in time; the most cycles a bank took; the fewest made subframes that were left in the last 5 s */
-	int32_t spare, lead;			/* the least left before the driver's deadline; before a stream's start */
+	uint32_t missed, most;			/* subframes not made in time; the most cycles a bank took */
+	int32_t ready, spare, lead;			/* the fewest subframes that were ready, the one that plays among them, in the last 5 s; the least left before the driver's deadline; before a stream's start */
 	float level;				/* the loudest silence, */
 	uint16_t top;				/* its largest sample */
 	uint32_t late, deaf;			/* banks; silences not listened to */
@@ -240,7 +240,6 @@ static void core_task(void *arg)
 		if (g.begin) nb_site_begin(&cell, subs, (unsigned)have, random_fill), next = resumes = 0, g.on = true, g.begin = false;
 		if (told) nb_site_heard(&result), told = false, ear.read = ear.turn;
 		const uint32_t now_at = g.silence ? g.base : g.n;	/* a silence is no reason to wait: what follows it can be made */
-		if (next >= ahead && next - now_at < g.ready) g.ready = next - now_at;
 		for (; g.on && next < now_at + ahead; next++) {
 			static struct nb_tone s[NB_SYMBOLS][NB_TONES];
 			if (next == resumes) {
@@ -252,6 +251,7 @@ static void core_task(void *arg)
 			if (quiet) resumes = next + quiet;
 			ring[next % ahead].quiet = quiet, ring[next % ahead].ppb = ppb;
 			nb_wave_make(&ring[next % ahead].w, s, phase, turns), phase += turns, phase -= floor(phase);
+			if (next >= ahead && !g.silence && (int32_t)(next - g.n) < g.ready) g.ready = (int32_t)(next - g.n);	/* (in a silence there is more time than that) */
 			ring[next % ahead].next = next + 1U;
 		}
 		(void)tower_host_down((const uint8_t[4]){0}, NULL, 0);	/* reads the port */
@@ -259,11 +259,11 @@ static void core_task(void *arg)
 		if (now - said < 5000 || start) continue;
 		said = now;
 		if (g.on) {
-			P("nb: %lu s, crystal %ld ppb, not in time %lu, banks late %lu, %ld cycles spare, back %ld us early; silences %lu (%lu deaf), noise and signal %.0f, top %u of 512; knocks %lu, answers %lu, up %lu (%lu bad), down %lu (%lu bad), pages %lu; pings %lu, answered %lu, lost %lu, the last in %lu ms; heap %u at the lowest, now a piece of %u at the most; at least %lu of %d subframes ready\n",
+			P("nb: %lu s, crystal %ld ppb, not in time %lu, banks late %lu, %ld cycles spare, back %ld us early; silences %lu (%lu deaf), noise and signal %.0f, top %u of 512; knocks %lu, answers %lu, up %lu (%lu bad), down %lu (%lu bad), pages %lu; pings %lu, answered %lu, lost %lu, the last in %lu ms; heap %u at the lowest, now a piece of %u at the most; at least %ld of %d subframes ready\n",
 				    (unsigned long)(g.n / 1000U), (long)esp_sdr_get_freq_corr_ppb(), (unsigned long)g.missed, (unsigned long)g.late, (long)g.spare, (long)(g.lead / 240), (unsigned long)ear.turn, (unsigned long)g.deaf, (double)g.level, (unsigned)g.top,
 				    (unsigned long)nb_site_count.knocks, (unsigned long)nb_site_count.answers, (unsigned long)nb_site_count.up, (unsigned long)nb_site_count.up_bad, (unsigned long)nb_site_count.down,
 				    (unsigned long)nb_site_count.down_bad, (unsigned long)nb_site_count.pages, (unsigned long)nb_site_count.pings, (unsigned long)nb_site_count.pongs, (unsigned long)nb_site_count.lost,
-				    (unsigned long)nb_site_count.round, (unsigned)heap_caps_get_minimum_free_size(MALLOC_CAP_INTERNAL), (unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL), (unsigned long)g.ready, ahead), g.ready = ahead, g.level = 0, g.top = 0;
+				    (unsigned long)nb_site_count.round, (unsigned)heap_caps_get_minimum_free_size(MALLOC_CAP_INTERNAL), (unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL), (long)g.ready, ahead), g.ready = ahead, g.level = 0, g.top = 0;
 			P("nb: packets: %lu from the devices (the last with %u hops left), dropped %lu odd, %lu with a wrong sum, %lu of a wrong address; %lu to the PC, %lu from it, the PC %s\n", (unsigned long)tower_ip_count.all,
 			  tower_ip_count.hops, (unsigned long)tower_ip_count.odd, (unsigned long)tower_ip_count.sum, (unsigned long)tower_ip_count.address, (unsigned long)tower_host_count.up, (unsigned long)tower_host_count.down,
 			  tower_host_on() ? "answers" : "is SILENT");
