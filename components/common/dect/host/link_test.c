@@ -6,6 +6,7 @@
  * IP=1: IPv6 packets of 40 to 1,280 bytes each way (dect_ip.h), after the portable side has asked for its address; RELEASE=2: as if the portable side had said so.
  * SECURE=1: both sides have the same keys; 2: other ones; 3: the fixed side none; 4: the portable side none: no link then. RESTART=<s>: at that time both boards restart, with
  * the same numbers and nothing left but the stored counter. Always: no counter block comes twice with something else.
+ * LOUD=1: 4 subslots before each answer to a request comes a copy of the beacon, louder than the answer: no answer may be lost.
  * WARM=<ppm a minute>: the fixed side's crystal goes away, too, and it is told so every second (board_xtal_watch()). */
 #include <errno.h>
 #include <math.h>
@@ -33,7 +34,8 @@ static double restart = 1e9, first /* beacon */, fc = 1890.432e6, snr = 25, cost
 struct side { double now /* true time */, rest /* of a cycle */, ppm, corr, left, phase; uint64_t cycles; uint32_t bank[3][words_most], capture[ESP_SDR_RX_SPAN_MAX]; struct dect_link l; struct dect_ip ip; double online; bool warm[8], other, restarted; uint32_t kept; uint32_t good, wrong, next, due; };
 static struct side side[2];
 static _Thread_local struct side *me;
-static struct sent { int by, count, dice; double from, hz, lo; float *iq; } sent[kept];
+static bool loud;
+static struct sent { bool beacon; int by, count, dice; double from, hz, lo; float *iq; } sent[kept];
 static unsigned sends;
 static pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;
 static pthread_cond_t moved = PTHREAD_COND_INITIALIZER;
@@ -42,7 +44,7 @@ static double off(const struct side *s, double t) { return s == side ? warm * t 
 static double lo(const struct side *s, double t) { return fc * (off(s, t) - s->corr) + s->left; }	/* its LO above the channel, Hz */
 static void go(double t) { pthread_mutex_lock(&lock); if (t > me->now) me->rest += (t - me->now) * 240e6 * (1 + off(me, t)), me->cycles += (uint64_t)me->rest, me->rest -= floor(me->rest), me->now = t; pthread_cond_broadcast(&moved); pthread_mutex_unlock(&lock); }
 static double true_time(uint64_t cycles) { return me->now + ((double)(int64_t)(cycles - me->cycles) - me->rest) / (240e6 * (1 + off(me, me->now))); }
-/* The first use of a path, with nothing of it in the cache: 5 times as long. */
+/* The first use of a path, with nothing of it in the cache: twice as long (the first answer to a request came 33 to 39 subslots behind it on boards, later ones 31). */
 static void spend(int path, double us);
 /* The PLL has steps: what they leave, by the driver's own arithmetic. */
 static double plan(int32_t ppb) { uint32_t pll; int32_t khz; return esp_sdr_pll_plan(1890, 432, ppb, &pll, &khz); }
@@ -50,7 +52,7 @@ int dect_air_tune(int32_t ppb, float *residual_hz) { go(me->now + 4.5e-3), me->c
 static void spend(int path, double us)
 {
 	if (me->other) return;	/* on the second core */
-	go(me->now + us * 1e-6 * cost * (me->warm[path] ? 1 : 5)), me->warm[path] = true;
+	go(me->now + us * 1e-6 * cost * (me->warm[path] ? 1 : 2)), me->warm[path] = true;
 }
 int __wrap_sdr_phy_worker_start(void) { return 0; }
 bool __wrap_sdr_phy_worker_submit_if_idle(void (*fn)(void *), void *arg) { me->other = true, fn(arg), me->other = false; return true; }
@@ -69,7 +71,7 @@ int dect_air_send(int bank, int words, int tail, uint64_t at)
 	go(t - 150e-6), spend(0, 36);	/* the turn */
 	if (me == side && bank == 2) first = first ? first : t, wander = fmax(wander, fabs(remainder(t - first, 0.1)));
 	if (t < me->now + 10e-6) return -ETIME;
-	struct sent s = {.by = (int)(me - side), .lo = lo(me, t), .count = count, .dice = rand() % 100, .from = t, .hz = lo(me, t), .iq = malloc(8 * (size_t)count)};
+	struct sent s = {.beacon = me == side && bank == 2, .by = (int)(me - side), .lo = lo(me, t), .count = count, .dice = rand() % 100, .from = t, .hz = lo(me, t), .iq = malloc(8 * (size_t)count)};
 	for (int i = 0; i < count; i++) {	/* both banks, with the hole between them */
 		const uint32_t w = i < words ? me->bank[bank][i] : i < words + DECT_AIR_HOLE ? 0 : me->bank[bank + 1][i - words - DECT_AIR_HOLE];
 		s.iq[2 * i] = (float)((int32_t)(w << 22) >> 22), s.iq[2 * i + 1] = (float)((int32_t)(w << 12) >> 22);
@@ -77,6 +79,16 @@ int dect_air_send(int bank, int words, int tail, uint64_t at)
 	pthread_mutex_lock(&lock);
 	free(sent[sends % kept].iq);
 	sent[sends++ % kept] = s;
+	/* (nobody has captured that time yet: a capture waits until this side is beyond its end) */
+	const struct sent *beacon = NULL;
+	for (int k = 0; k < kept; k++) if (sent[k].iq && !sent[k].by && sent[k].beacon) beacon = &sent[k];
+	if (loud && beacon && me == side && bank == 1 && !side[1].l.mac.linked) {
+		struct sent copy = *beacon;
+		copy.iq = malloc(8 * (size_t)copy.count), copy.from = t - 4 * 0.01 / 48, copy.beacon = false, copy.dice = 100;
+		for (int i = 0; i < 2 * copy.count; i++) copy.iq[i] = 1.4f * beacon->iq[i];
+		free(sent[sends % kept].iq);
+		sent[sends++ % kept] = copy;
+	}
 	pthread_mutex_unlock(&lock);
 	go(t + count / 40e6 + 40e-6);
 	return 0;
@@ -141,6 +153,7 @@ int dect_air_hear(uint64_t at, int count, const uint32_t **words, uint64_t *firs
 	return 0;
 }
 
+void dect_air_clear(void) { go(me->now + 300e-6); }
 /* In runs as on the chip, where a bank ends and where the engine goes round in it. */
 int dect_air_long(uint64_t at, struct esp_sdr_rx_span *all)
 {
@@ -269,6 +282,7 @@ int main(int c, char **v)
 	side[1].ppm = c > 2 ? atof(v[2]) : 5, drift = c > 3 ? atof(v[3]) : 0, snr = c > 4 ? atof(v[4]) : 25, cost = c > 5 ? atof(v[5]) / 100 : 1, cut = c > 6 ? atof(v[6]) : 1e9;
 	if (c > 7) mcs = atoi(v[7]);
 	with_ip = getenv("IP") != NULL;
+	loud = getenv("LOUD") != NULL;
 	if (getenv("SECURE")) secure = atoi(getenv("SECURE"));
 	if (getenv("RESTART")) restart = atof(getenv("RESTART"));
 	if (getenv("WARM")) warm = atof(getenv("WARM"));
@@ -294,6 +308,7 @@ int main(int c, char **v)
 	if (with_ip) printf("IPv6 after %.1f s\n", side[1].online), bad |= !side[1].online || !side[0].good || !side[1].good;
 	if (secure > 1) bad = side[0].l.n.links || side[1].l.n.links || side[0].good || side[1].good;
 	if (secure) printf("security: %u and %u packets not genuine; counters used twice: %u\n", side[0].l.mac.n.foreign, side[1].l.mac.n.foreign, repeats), bad |= repeats > 0;
+	if (loud) bad = side[1].l.n.links != 1 || side[0].l.n.links > 1;
 	puts(bad ? "FAIL" : "PASS");
 	return bad;
 }

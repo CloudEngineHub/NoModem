@@ -84,19 +84,22 @@ static void judge(struct dect_link *l, float snr, bool good)
 	l->mac.cqi = 1;		/* never less: the most robust one is the last to try */
 	for (int k = 1; k < 5; k++) l->mac.cqi += l->usual - l->doubt > needs[k];
 }
-/* What is in it. *begins: the packet's first sample. looks: at how many places that look like a beginning; one where a packet is due, the time is short. */
-static enum dect_what read(struct dect_link *l, uint64_t first, uint64_t *begins, int looks)
+/* What is in it. *begins: the packet's first sample. looks: at how many places that look like a beginning; but: not this kind; one where a packet is due, the time is short. */
+static enum dect_what read(struct dect_link *l, uint64_t first, uint64_t *begins, int looks, enum dect_what but)
 {
 	struct dect_heard *const h = &l->in;
 	uint8_t block[DECT_BYTES];
 	for (int from = 0; looks-- && dect_find(h, from, l->latest, l->work); from = (int)h->start + 1000) {
+		l->saw |= 1;
 		const int type = dect_control(h, l->work, l->room);
 		if (!type || (l->mac.network && h->control[1] != (uint8_t)l->mac.network) || (type == 2 && !l->mac.network)) continue;
+		l->saw |= 2;
 		const int size = dect_block(h, type == 1 ? h->control[1] : l->mac.network, block, l->work, l->room);
 		l->n.bad += !size;
 		if (type == 2) judge(l, h->snr, size), dect_mac_answer(&l->mac, h->control, size);
 		const enum dect_what what = size ? dect_mac_heard(&l->mac, type, h->control, block, size) : DECT_NOTHING;
-		if (what == DECT_NOTHING) continue;
+		l->saw |= size ? what == DECT_BEACON ? 12 : 4 : 0;
+		if (what == DECT_NOTHING || what == but) continue;
 		*begins = first + (uint64_t)(h->start * (us / 16.0f));
 		l->level = h->level, l->snr = h->snr;
 		return what;
@@ -127,7 +130,7 @@ void dect_link_fixed(struct dect_link *l)
 			const uint64_t due = at(l, f, m->share.up);
 			const bool there = hear(l, due, m->share.up_length, 0, &first);
 			m->held = false;	/* its answer would be in here */
-			const enum dect_what what = there ? read(l, first, &begins, 1) : DECT_NOTHING;
+			const enum dect_what what = there ? read(l, first, &begins, 1, DECT_NOTHING) : DECT_NOTHING;
 			if (what == DECT_DATA) heard = f, l->hz = l->in.hz, l->late_us = (float)(int64_t)(begins - due) / us;
 			if (what == DECT_RELEASE || f - heard > lost_after) m->linked = false, l->n.drops++, P("dect: %08lx is gone\n", (unsigned long)m->peer);
 		}
@@ -144,7 +147,7 @@ void dect_link_fixed(struct dect_link *l)
 		}
 		/* The capture is a little shorter than the random access: its first and last places in turns. */
 		const uint64_t opens = at(l, f + 1, access_at) + (f / pair % 2 ? access_length * subslot + 2 * around * us - capture * 15 : 0);
-		if (hear(l, opens, ours, (access_length - ours) * subslot / us, &first) && read(l, first, &begins, 2) == DECT_REQUEST) {
+		if (hear(l, opens, ours, (access_length - ours) * subslot / us, &first) && read(l, first, &begins, 2, DECT_NOTHING) == DECT_REQUEST) {
 			m->share.sfn = (uint8_t)(f + pair);
 			build(l, DECT_RESPONSE, 1);
 			uint64_t when = begins + answer_after * subslot;
@@ -179,11 +182,15 @@ static bool retune(struct dect_link *l, float most)
 	return true;
 }
 
-/* The level of every step-th of `count` samples, without what stands still. */
-static float loudness(const uint32_t *w, int count, int step)
+/* The level of every step-th of `count` samples, without what stands still; holes: more of them that the receiver did not write. */
+static float loudness(const uint32_t *w, int count, int step, int *holes)
 {
 	int re = 0, im = 0, e = 0;
 	for (int n = 0; n < count; n += step) {
+		if (w[n] == DECT_AIR_NONE) {
+			++*holes;
+			continue;
+		}
 		const int i = (int32_t)(w[n] << 12) >> 22, q = (int32_t)(w[n] << 22) >> 22;
 		re += i, im += q, e += i * i + q * q;
 	}
@@ -197,7 +204,8 @@ static bool is_free(struct dect_link *l, uint64_t when)
 	uint64_t first;
 	const uint32_t *w;
 	if (dect_air_hear(when - (turn + 84) * us, listen, &w, &first)) return false;
-	const float now = loudness(w, listen, 2);
+	int holes = 0;
+	const float now = loudness(w, listen, 2, &holes);
 	if (now < l->quiet || l->quiet <= 0) l->quiet = now;
 	return now < 2 * l->quiet + 4 || (l->n.busy++, false);
 }
@@ -223,38 +231,44 @@ static enum dect_what ask(struct dect_link *l, uint32_t f, enum dect_what what, 
 	if (!is_free(l, when)) return l->pass = (int)(esp_random() % (uint32_t)(l->window + 1)), DECT_NOTHING;
 	if (!fire(l, 1, when) || what != DECT_REQUEST) return DECT_NOTHING;
 	/* The answer may begin anywhere within a frame (6.4.3.4, header format 001). A capture over all three banks, without a gap, holds what begins in 11
-	 * subslots; only its loud place is read. What lies between two captures is lost: other borders the next time. */
-	enum { part = 2040, before = 4200 /* a run's end may hide the beginning */ };
+	 * subslots: first the last ones of the window that the beacon names, since nobody answers at once, every third time its first ones. All of it is
+	 * read from the first loud place on: there may be a beacon before the answer. What lies between two captures is lost. */
+	enum { part = 2040, before = 4200 /* a run's end may hide the beginning */, step = capture - ours * (subslot / 15) };
 	enum dect_what got = DECT_NOTHING;
 	struct esp_sdr_rx_span all;
-	uint64_t opens = when + (uint64_t)((m->rach.half ? 24 : ours + 2) + l->n.tries++ % 3 * 3) * subslot - around * us;
+	const int later = l->n.tries++ % 3 == 2 || m->rach.window < 11 ? 0 : m->rach.window - 11;
+	uint64_t opens = when + (uint64_t)((m->rach.half ? 24 : ours + 2) + later) * subslot - around * us;
 	const uint64_t end = when + (24 + frame_subslots) * subslot;
-	int tries = 0, failed = 0;
+	int tries = 0, failed = 0, loud = 0;
 	float loudest = 0;
+	l->saw = l->holes = 0;
+	dect_air_clear();
 	while (got == DECT_NOTHING && opens < end) {
 		tries++;
 		if (dect_air_long(opens, &all)) {	/* late, or a gap at a bank's end */
 			failed++, opens = dect_air_now() + 260 * us;
 			continue;
 		}
-		float level[ESP_SDR_RX_SPAN_MAX / part], most = 0;
-		int place[ESP_SDR_RX_SPAN_MAX / part], parts = 0, n = 0;
+		int first = -1, n = 0;
 		for (unsigned s = 0; s < all.segs; n += (int)all.seg[s++].count)
-			for (int k = 0; k + part <= (int)all.seg[s].count; k += part)
-				place[parts] = n + k, level[parts] = loudness(all.seg[s].words + k, part, 6), most = fmaxf(most, level[parts++]);
-		loudest = fmaxf(loudest, most);
-		if (most > 1.17f * l->quiet) {
-			int k = 0;
-			while (level[k] < (l->quiet + most) / 2) k++;	/* the first place well above the noise */
-			const int last = (int)all.count - capture, early = place[k] < before ? 0 : place[k] - before, from = early < last ? early : last;
-			esp_sdr_rx_span_copy(&all, (size_t)from, capture, dect_air_bank(0));
-			l->in = (struct dect_heard){.count = capture, .words = dect_air_bank(0)}, l->latest = capture - ours * (subslot / 15) + 1300;
-			got = read(l, all.t0 + (uint64_t)from * 15, begins, 4);
-			if (got == DECT_BEACON) got = DECT_NOTHING;	/* the answer may still come */
+			for (int k = 0; k + part <= (int)all.seg[s].count; k += part) {
+				const float level = loudness(all.seg[s].words + k, part, 6, &l->holes);
+				if (level > loudest) loudest = level, loud = (int)((all.t0 + (uint64_t)(n + k) * 15 - when) / subslot);
+				if (first < 0 && level > 1.17f * l->quiet) first = n + k;
+			}
+		/* Pieces of it in bank 0, which the first run leaves behind: each new end comes from the other banks. */
+		uint32_t *const bank = dect_air_bank(0);
+		const int last = (int)all.count - capture;
+		int from = first < before ? 0 : first - before < last ? first - before : last;
+		for (int on = capture; first >= 0 && on > 0; from += on = from + step < last ? step : last - from) {
+			memmove(bank, bank + (on < capture ? on : 0), (size_t)(capture - on) * 4);
+			esp_sdr_rx_span_copy(&all, (size_t)(from + capture - on), (size_t)on, bank + capture - on);
+			l->in = (struct dect_heard){.count = capture, .words = bank}, l->latest = step + 1300;
+			if ((got = read(l, all.t0 + (uint64_t)from * 15, begins, 8, DECT_BEACON)) != DECT_NOTHING) break;
 		}
 		opens = dect_air_now() + 60 * us;
 	}
-	if (got == DECT_NOTHING) P("dect: request %lu: no answer; captures %d, failed %d, loudest %.1f, quiet %.1f\n", (unsigned long)l->n.tries, tries, failed, (double)loudest, (double)l->quiet);
+	if (got == DECT_NOTHING) P("dect: request %lu: no answer; captures %d, failed %d, loudest %.1f at %d subslots, quiet %.1f, not written %d; saw %d (1 a beginning, 2 a header, 4 a block, 8 a beacon)\n", (unsigned long)l->n.tries, tries, failed, (double)loudest, loud, (double)l->quiet, 6 * l->holes, l->saw);
 	back_off(l, got == DECT_NOTHING);
 	return got;
 }
@@ -269,7 +283,7 @@ bool dect_link_portable(struct dect_link *l, int seconds)
 		if (l->poll) l->poll(l);
 		if (l->stop || dect_air_now() > end) return false;
 		/* By chance, or the captures could keep step with the beacon and miss it for good. */
-	} while (!hear(l, dect_air_now() + (400 + esp_random() % 1024) * us, ours, 1000, &first) || read(l, first, &begins, 4) != DECT_BEACON);
+	} while (!hear(l, dect_air_now() + (400 + esp_random() % 1024) * us, ours, 1000, &first) || read(l, first, &begins, 4, DECT_NOTHING) != DECT_BEACON);
 	l->frame = l->base = m->sfn, l->slip = l->ppb, l->t0 = begins - (uint64_t)m->frame_offset * subslot;
 	follow(l, begins, begins, true);
 	(void)retune(l, 0);
@@ -289,7 +303,7 @@ bool dect_link_portable(struct dect_link *l, int seconds)
 			const uint64_t due = at(l, f, m->frame_offset);
 			const bool there = hear(l, due, length, 0, &first);
 			if (shared && early) (void)fire(l, 1, at(l, f, m->share.up));	/* reading can wait */
-			if (there && read(l, first, &begins, 1) == DECT_BEACON) follow(l, begins, due, false), beacon = f;
+			if (there && read(l, first, &begins, 1, DECT_NOTHING) == DECT_BEACON) follow(l, begins, due, false), beacon = f;
 			else l->n.missed++;
 			if (!m->linked) (void)retune(l, off_most);
 		} else if (shared && early) (void)fire(l, 1, at(l, f, m->share.up));
@@ -303,7 +317,7 @@ bool dect_link_portable(struct dect_link *l, int seconds)
 			const bool there = hear(l, due, m->share.down_length < 4 ? m->share.down_length : 4, 0, &first);
 			m->held = false;	/* the answer to what went out before it would be in here */
 			if (!early) (void)fire(l, 1, at(l, f, m->share.up));
-			if (there && read(l, first, &begins, 1) == DECT_DATA) follow(l, begins, due, false), heard = f;
+			if (there && read(l, first, &begins, 1, DECT_NOTHING) == DECT_DATA) follow(l, begins, due, false), heard = f;
 			if (f - heard > lost_after) m->linked = false, l->n.drops++, P("dect: nothing more from %08lx\n", (unsigned long)m->peer);
 			if (l->poll) l->poll(l);
 			if (!retune(l, off_most) && wants(l, &idle)) build(l, DECT_DATA, 1);	/* no time for both: the other side repeats */

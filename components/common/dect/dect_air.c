@@ -48,10 +48,16 @@ int dect_air_hear(uint64_t at, int count, const uint32_t **words, uint64_t *firs
 	return rc;
 }
 
+_Static_assert(DECT_AIR_NONE == SENTINEL, "what the driver looks for at the banks' ends");
+void dect_air_clear(void)
+{
+	for (int k = 1; k < 3; k++)
+		for (uint32_t *w = dect_air_bank(k), *const end = w + 16384; w < end;) *w++ = DECT_AIR_NONE;
+}
 int dect_air_long(uint64_t at, struct esp_sdr_rx_span *all)
 {
 	if (at < sdr_cycles64()) return -ETIME;
-	dect_air_wait(at - 200 * us);
+	dect_air_wait(at - 600 * us);	/* it fills a bank first: 0.3 ms */
 	return esp_sdr_rx_capture_span_at(ESP_SDR_RATE_16MSPS, ESP_SDR_RX_SPAN_MAX, at, 1000, NULL, NULL, all);
 }
 

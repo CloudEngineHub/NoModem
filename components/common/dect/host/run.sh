@@ -34,6 +34,8 @@ if [ $# -eq 0 ]; then
 	SECURE=1 "$o/link_test" 40 7 3 20 100 1e9 4 5 5; SECURE=1 "$o/link_test" 40 -7 3 20 100 1e9 4 20 20; RELEASE=2 "$o/link_test" 40 3 -3 11 100 1e9 4 0 0 -2
 	# encrypted: both sides restart; another key, and one side without: no link
 	SECURE=1 RESTART=12 "$o/link_test" 30 5 3; for i in 2 3 4; do SECURE=$i "$o/link_test" 5; done
+	# a beacon louder than the answer and before it, in the same capture
+	for i in 1 2 3 4; do LOUD=1 SECURE=$((i % 2)) SEED=$i "$o/link_test" 8 $((3 * i - 12)) 3 20; done
 	# 40 starts, every second one encrypted, 8 at a time: joined, with an address and packets both ways within 12 s; most with the first request
 	bad=0 once=0
 	for i in 0 1 2 3 4; do
