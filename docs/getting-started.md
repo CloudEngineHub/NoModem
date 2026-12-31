@@ -531,6 +531,20 @@ On the other board, at its console:
 A site without IPv6 is reached all the same: the PC gives its name an IPv6 address made from the IPv4 one, and goes there by IPv4. In your own app it is
 the interface of [Sockets](sockets.md), with `CONFIG_LTE_RADIO_DECT`, `dect_ue` in `REQUIRES` and IPv6 sockets.
 
+**A computer instead of an app** behind the portable board: Linux, with root rights for a network interface of its own (`dect0`). Not `join`, but this on that computer:
+
+```sh
+sudo python3 scripts/lab/dect_pc.py <port of the portable side> --wire "0 1667"
+```
+
+Its programs then reach the internet by IPv6 through the board, if it has no better way. If both boards are on the same computer, add `--netns`: only the
+program behind `--` uses the board then, and nothing else on the computer changes. `--test` instead of a program tries a ping, a name, a page and a file:
+
+```sh
+sudo python3 scripts/lab/dect_pc.py <port> --wire "0 1667" --netns -- curl -6 http://example.com/
+sudo python3 scripts/lab/dect_pc.py <port> --wire "0 1667" --netns --test
+```
+
 ## Tests on a PC
 
 They need no board and send nothing. Linux, a C compiler with 32-bit support (`gcc-multilib`); with `tshark` and Python's
@@ -547,7 +561,7 @@ They need no board and send nothing. Linux, a C compiler with 32-bit support (`g
 | `components/common/umts/host/run.sh` | 3G ciphers against published values, messages, phone and cell against each other |
 | `components/tower/umts/host/run.sh` | The 3G apps themselves, each a process, over a made-up cable |
 | `components/tower/nb/host/run.sh` | The NB-IoT cell: signals up and down, messages; with Python's `numpy` and `pycrate` a made-up device signs in, rests, pings and texts, with lost blocks too. Given a folder with srsRAN 4G's source and build, that judges the signals down |
-| `components/common/dect/host/run.sh` | Both sides of a DECT NR+ link in simulated time: drifting crystals, breaks, lost packets, a weak signal, IPv6, encryption with wrong keys and restarts, 40 starts; `internet.py` with IPv6; the encryption against a second writing of the standard in Python. Given folders with DECT-NR-Plus-SDR and srsRAN 4G, that judges our signal and messages both ways |
+| `components/common/dect/host/run.sh` | Both sides of a DECT NR+ link in simulated time: drifting crystals, breaks, lost packets, a weak signal, IPv6, encryption with wrong keys and restarts, 40 starts; `internet.py` with IPv6; the encryption against a second writing of the standard in Python; `dect_pc.py` at a made-up USB port. Given folders with DECT-NR-Plus-SDR and srsRAN 4G, that judges our signal and messages both ways |
 
 The checks on GitHub run these. Four more are optional and not run there: `components/common/nr/host/run.sh` needs recordings
 of 5G cells and `components/tower/nr/host/run.sh` srsRAN 4G's source and build (it judges the 5G cell's signals), as does

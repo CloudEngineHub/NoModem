@@ -45,6 +45,9 @@ if [ $# -eq 0 ]; then
 	echo "40 starts, $bad bad, $asked requests"
 	[ "$asked" -le 66 ] || bad=$((bad + 1))
 	python3 -I "$here/inet6_test.py" || bad=1
+	core=$repo/components/tower/core
+	# shellcheck disable=SC2086
+	cc $cf -Wall -Wextra -shared -DTOWER_HOST=1 -DS3_LTE_RLC_SDU_BYTES=1282 -I"$core/host" -I"$core" -I"$repo/components/modem/lte_ue" $inc -fvisibility=default -o "$o/libboard.so" "$here/pc_board.c" "$core/tower_host.c" && python3 -I "$here/pc_test.py" "$o/libboard.so" || bad=1
 	python3 -I "$here/secure_test.py" "$o/libwire.so" || bad=1
 	exit $((bad > 0))
 fi

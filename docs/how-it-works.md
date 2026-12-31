@@ -93,6 +93,9 @@ by the link. The fixed side is the way to the backend, which is a PC here. There
 prefix and name server (configuration data, release 2 of TS 103 636-5) and makes its address from them and the numbers of both devices. The
 rest of the link is release 1.
 
+**A computer behind the portable side** is the IPv6 device itself: it takes the board's address, and the board only passes packets between USB and radio. So
+there is no second network and no address translation.
+
 **Encryption** is the standard's mode 1 (part 4, 5.9): AES-128 in counter mode and a check code of 5 bytes (CMAC) in every packet, also in the beacon.
 How the keys get into the devices the standard leaves open: here both boards are given the same ones. Each packet has a counter that must never come
 twice with the same keys. So a board stores in its flash a value that it has not reached yet, and goes on from there after a restart; the fixed side

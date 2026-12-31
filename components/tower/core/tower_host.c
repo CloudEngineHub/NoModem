@@ -58,7 +58,7 @@ size_t tower_host_down(const uint8_t ue[4], uint8_t *ip, size_t capacity)
 		whole = false;
 		got = 0;
 	}
-	const bool ours = whole && size > 2 && size - 2 <= capacity && !memcmp(whose(), ue, 4);
+	const bool ours = whole && size > 2 && size - 2 <= capacity && (!ue || !memcmp(whose(), ue, 4));
 	if (ours) memcpy(ip, in + 2, size - 2), tower_host_count.down++;
 	if (whole) unanswered = 0;
 	/* A packet for another phone waits for it; the rest of a broken one a second. */

@@ -8,7 +8,8 @@
  *   load [0]                     a numbered piece in every packet, checked by the other side for errors and gaps; 0: no more
  *   off                          ends it, with a RESULT line
  *   net <step> [channel] [gain]  the fixed side with the internet of a PC (scripts/lab/internet.py) for the portable one, until a key is typed
- *   join <step> [channel] [gain] the portable side as a network interface with IPv6; then phone_shell.h's ping, name, get and off */
+ *   join <step> [channel] [gain] the portable side as a network interface with IPv6; then phone_shell.h's ping, name, get and off
+ *   wire <step> [channel] [gain] the portable side for a PC on this port, which gets the address and the packets (scripts/lab/dect_pc.py), until a key is typed */
 #include <stdlib.h>
 #include <string.h>
 
@@ -28,7 +29,7 @@ static volatile bool runs, load, online, joined;
 static uint32_t next, due, right, wrong, gaps;	/* gaps: a piece was not the one due */
 static int64_t since;
 
-/* net: packets between the radio's core and the console's, which has the PC. One waits on the way down, some on the way up. */
+/* net, wire: packets between the radio's core and the console's, which has the PC. One waits on the way down, some on the way up. */
 static struct dect_ip ip;
 static uint8_t down[DECT_IP_MOST];
 static size_t down_size;
@@ -42,16 +43,20 @@ static int take(void *user, uint8_t *to)
 }
 static void got(void *user, const uint8_t *packet, int size) { (void)user, (void)xMessageBufferSend(up, packet, (size_t)size, 0); }
 static void key(uint8_t c) { link.stop |= c > ' '; }
-static void serve(void)
+static void serve(bool fixed)
 {
 	static uint8_t packet[DECT_IP_MOST];
 	for (tower_host_console = key; runs;) {
 		const uint32_t to = link.mac.peer;
+		if (!fixed && ip.fresh) {	/* our address and the name server for the PC */
+			ip.fresh = false, P("ip6 ");
+			for (int i = 0; i < 32; i++) P("%02x%s", i < 16 ? ip.address[i] : ip.dns[i - 16], i < 31 ? "" : "\n");
+		}
 		const uint8_t whose[4] = {(uint8_t)(to >> 24), (uint8_t)(to >> 16), (uint8_t)(to >> 8), (uint8_t)to};
 		const size_t n = xMessageBufferReceive(up, packet, sizeof(packet), 0);
 		if (n) tower_host_up(packet, n);
 		/* While one waits the port is not read: the PC waits, too. */
-		if (!__atomic_load_n(&down_size, __ATOMIC_ACQUIRE)) __atomic_store_n(&down_size, tower_host_down(whose, down, link.mac.linked ? sizeof(down) : 0), __ATOMIC_RELEASE);
+		if (!__atomic_load_n(&down_size, __ATOMIC_ACQUIRE)) __atomic_store_n(&down_size, tower_host_down(fixed ? whose : NULL, down, link.mac.linked && (fixed || ip.known) ? sizeof(down) : 0), __ATOMIC_RELEASE);
 		if (!n) vTaskDelay(1);
 	}
 }
@@ -116,8 +121,8 @@ static int number(char **w, int n, int i, int otherwise, int least, int most)
 static bool run(char **w, int n)
 {
 	struct dect_link *const l = &link;
-	const bool net = !strcmp(w[0], "net"), fixed = net || !strcmp(w[0], "ft"), join = !strcmp(w[0], "join");
-	if (fixed || join || !strcmp(w[0], "pt")) {
+	const bool net = !strcmp(w[0], "net"), wire = !strcmp(w[0], "wire"), fixed = net || !strcmp(w[0], "ft"), join = !strcmp(w[0], "join");
+	if (fixed || join || wire || !strcmp(w[0], "pt")) {
 		if (n < 2 || runs || joined) return P(n >= 2 ? "it runs: off first\n" : "it sends: say the step (0, the weakest, to 17)\n"), true;
 		const int khz = 450144 + 864 * (number(w, n, 2, 1667, 1657, 1677) | 1);
 		int32_t ppb = 0;
@@ -136,15 +141,14 @@ static bool run(char **w, int n)
 		const bool ready = dect_link_ready(l, khz, ppb, step) && (up || (up = xMessageBufferCreate(4 * DECT_IP_MOST)) != NULL);
 		board_xtal_watch(ppb, warmer);
 		l->poll = poll, l->mac.in = in, l->mac.fixed = fixed, l->mac.network = fixed ? 0x12345678 : 0 /* a made-up one */, l->mac.mcs = (uint8_t)number(w, n, 4, 4, 0, 4);
-		next = due = right = wrong = gaps = 0, runs = true, online = net, down_size = 0;
+		next = due = right = wrong = gaps = 0, runs = true, online = net || wire, down_size = 0, ip = (struct dect_ip){.next = take, .got = got};
 		if (net) {	/* a prefix of its own for local use, by chance (RFC 4193) */
 			uint8_t prefix[8] = {0xfd};
 			esp_fill_random(prefix + 1, 5);
-			ip = (struct dect_ip){.next = take, .got = got};
 			dect_ip_give(&ip, &l->mac, prefix, (uint8_t)esp_random());
 		}
 		if (!ready || xTaskCreatePinnedToCore(radio, "radio", 8192, NULL, configMAX_PRIORITIES - 2, NULL, 1) != pdPASS) runs = false, P("no memory\n");
-		if (net) serve();
+		if (online) serve(fixed);
 	} else if (!strcmp(w[0], "off") && !joined) {
 		l->stop = true;
 		while (runs) vTaskDelay(10);

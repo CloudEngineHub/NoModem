@@ -126,7 +126,7 @@ antenna and a PC are enough.
 | Listening until the moment of sending | open; the radio's turn leaves a gap of 0.04 ms at best, 0.15 ms now, which the standard does not allow |
 | Internet (IPv6, by ETSI's profile) through a PC | done over a cable, two runs, one board at the end of its range: an address 0.9 and 2.3 s after the start (1 and 10 requests), 600 of 600 pings to a site in 10 minutes (162 ms on the mean), a name, a page, a file of 89 kB at 7.8 kB/s; one link for 14 minutes |
 | Ping towards the weak side | open: 80 to 230 ms, about 20 ms for each packet it takes; the slowest kind of signal cuts one ping into six. One in seven packets is lost there at any speed, so slower does not help as the standard assumes |
-| The app on the board only; a computer behind it | open |
+| A computer behind the portable side (Linux) | the USB part done on a PC; not yet on boards |
 | Shorter headers for IPv6 (compression), packets between devices, multicast | open; the profile leaves them to the device |
 | Encryption (the standard's mode 1) | done on a PC, against a second writing of the standard; not yet on boards |
 | More than one link | open |
