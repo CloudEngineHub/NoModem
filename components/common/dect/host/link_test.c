@@ -98,7 +98,7 @@ void __wrap_s3_lte_ctr(const uint8_t *key, uint8_t *counter, const uint8_t *in, 
 	}
 	__real_s3_lte_ctr(key, counter, in, bytes, out);
 }
-static void keep(struct dect_mac *m) { side[!m->fixed].kept = m->kept; }
+static void keep(struct dect_mac *m) { side[!m->fixed].kept = m->kept, go(me->now + 2.3e-3); }	/* flash: from the answers on boards */
 static float gauss(void) { return sqrtf(-2 * logf(((float)rand() + 1) / ((float)RAND_MAX + 1))) * cosf(6.2831853f * (float)rand() / (float)RAND_MAX); }
 int dect_air_hear(uint64_t at, int count, const uint32_t **words, uint64_t *first)
 {

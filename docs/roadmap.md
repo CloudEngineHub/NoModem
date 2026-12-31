@@ -128,7 +128,7 @@ antenna and a PC are enough.
 | Ping towards the weak side | open: 80 to 230 ms, about 20 ms for each packet it takes; the slowest kind of signal cuts one ping into six. One in seven packets is lost there at any speed, so slower does not help as the standard assumes |
 | A computer behind the portable side (Linux) | the USB part done on a PC; not yet on boards |
 | Shorter headers for IPv6 (compression), packets between devices, multicast | open; the profile leaves them to the device |
-| Encryption (the standard's mode 1) | done on a PC, against a second writing of the standard; not yet on boards |
+| Encryption (the standard's mode 1) | done on a PC against a second writing of the standard, and over a cable between two of our boards: 100 of 100 pings, a file of 89 kB at 6.4 kB/s, each side restarted once, no link without the keys |
 | More than one link | open |
 
 Reports help too: a [scan report](../.github/ISSUE_TEMPLATE/scan-report.yml) or a

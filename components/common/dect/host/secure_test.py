@@ -64,10 +64,10 @@ ft, pt, plain_ft, plain_pt = Side(True), Side(False), Side(True, None), Side(Fal
 beacon = ft.make(BEACON)
 hpc, _, told, body = unseal(beacon[2], FT, ALL, None)
 assert (hpc, told) == (start + 1, 0) and ft.kept() >= hpc and body[:21] == plain_ft.make(BEACON)[2][8:29]
-assert pt.hear(beacon)[0] == 'beacon' and pt.kept() >= hpc
+assert pt.hear(beacon)[0] == 'beacon'
 request = pt.make(REQUEST)
 hpc, number, told, body = unseal(request[2], PT, FT, None)
-assert (hpc, number, told, request[2][1]) == (start + 2, 1, 1, 1 << 4) and body[:9] == bytes([10, 4, 0, 0x3e, 0x3e, 3, 20, 1, 1]) and body[9] == 1 << 5 | 4 << 2
+assert pt.kept() >= hpc and (hpc, number, told, request[2][1]) == (start + 2, 1, 1, 1 << 4) and body[:9] == bytes([10, 4, 0, 0x3e, 0x3e, 3, 20, 1, 1]) and body[9] == 1 << 5 | 4 << 2
 assert ft.hear(request)[0] == 'request'
 response = ft.make(RESPONSE)
 assert unseal(response[2], FT, PT, hpc)[:2] == (hpc, 1) and pt.hear(response)[0] == 'response'
@@ -102,6 +102,13 @@ request = back.make(REQUEST)
 hpc = unseal(request[2], PT, FT, None)[0]
 assert hpc > max(ft.kept(), pt.kept()) and again.hear(request)[0] == 'request' and back.hear(again.make(RESPONSE))[0] == 'response'
 unseal(again.make(DATA)[2], FT, PT, hpc), unseal(back.make(DATA)[2], PT, FT, hpc)
+
+# The portable side starts 50 times: the fixed one has no time to store anything before it answers.
+kept = again.kept()
+for i in range(50):
+    back = Side(False, kept=back.kept())
+    assert back.hear(again.make(BEACON))[0] == 'beacon' and again.hear(back.make(REQUEST))[0] == 'request' and back.hear(again.make(RESPONSE))[0] == 'response'
+    assert again.kept() == kept, f'start {i}: stored before the answer'
 
 # Made here, read by ours: a request and data as another maker may send them, HPC with every packet or never, over the numbers' end.
 for told in (None, 0):

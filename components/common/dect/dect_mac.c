@@ -61,11 +61,14 @@ static void cipher(const struct dect_mac *m, uint32_t from, uint32_t to, uint64_
 	(void)put32(put32(put32(put32(block, from), to), (uint32_t)(count >> 12)), (uint32_t)count << 20);
 	s3_lte_ctr(m->keys + 16, block, p, (size_t)size, p);
 }
-/* An HPC is ours or theirs now. None may come twice with the same keys, also after a restart: a higher one is kept before it is used. */
-static void used(struct dect_mac *m, uint32_t hpc)
+/* An HPC that we send with. None may come twice with the same keys, also after a restart: a higher one is kept before it is used. That takes 2 ms: the fixed
+ * side, with 10 a second, keeps far ahead and in good time (early), not when it has to answer. So the portable side keeps few ahead: after a start it goes on
+ * from there, and the fixed side follows it. */
+static void used(struct dect_mac *m, uint32_t hpc, bool early)
 {
+	const uint32_t step = m->fixed ? 0x10000 : 0x100;
 	if (hpc > m->hpc) m->hpc = hpc;
-	if (m->hpc + 256 > m->kept) m->kept = m->hpc + 0x10000, m->keep(m);
+	if (hpc + (early ? step / 2 : 0) > m->kept) m->kept = hpc + step, m->keep(m);
 }
 void dect_mac_secure(struct dect_mac *m, const uint8_t keys[32], uint32_t kept, void (*keep)(struct dect_mac *m))
 {
@@ -92,12 +95,12 @@ static bool genuine(struct dect_mac *m, uint8_t *block, int size, int head, uint
 	s3_lte_cmac(m->keys, block, (size_t)(size - mic_bytes), mic);
 	for (int i = 0; i < mic_bytes; i++) wrong |= mic[i] ^ block[size - mic_bytes + i];
 	if (wrong) return m->n.foreign++, false;
-	if (beacon) m->beacon_hpc = (uint32_t)(count >> 12);
-	else if (count > m->rx) m->seen = count - m->rx > 63 ? 1 : m->seen << (count - m->rx) | 1, m->rx = count;
+	if (beacon) return m->beacon_hpc = (uint32_t)(count >> 12), m->hpc = m->hpc > m->beacon_hpc ? m->hpc : m->beacon_hpc, true;
+	if (count > m->rx) m->seen = count - m->rx > 63 ? 1 : m->seen << (count - m->rx) | 1, m->rx = count;
 	else m->seen |= 1ULL << behind;
-	used(m, (uint32_t)(count >> 12));
+	used(m, (uint32_t)(count >> 12), false);
 	/* From here on in both directions; a lower one than ours would come twice. */
-	if (told && !beacon && count >> 12 > m->tx >> 12) m->tx = count >> 12 << 12 | (block[1] >> 4 & 1 ? 0 : m->tx & 0xfff);
+	if (told && count >> 12 > m->tx >> 12) m->tx = count >> 12 << 12 | (block[1] >> 4 & 1 ? 0 : m->tx & 0xfff);
 	return true;
 }
 
@@ -133,10 +136,10 @@ int dect_mac_make(struct dect_mac *m, enum dect_what what, uint8_t control[10], 
 	if (what == DECT_DATA) control[8] = m->answer == 1 ? 1 << 4 | 1 : m->answer ? 6 << 4 : 4 << 4 /* none, but the CQI */, control[9] = m->cqi, m->answer = 0;
 	memset(block, 0, (size_t)whole);
 	/* The packet's number, from 1 after a request: at 0 the HPC goes up by one. A repeated one has its old number, and is the same to the bit. */
-	if (secure == 2) used(m, m->hpc + 1);
+	if (secure == 2) used(m, m->hpc + 1, true);
 	if (secure && what == DECT_REQUEST) m->tx = m->rx = (uint64_t)m->hpc << 12, m->seen = 1;
 	const uint64_t count = what == DECT_BEACON ? (uint64_t)m->hpc << 12 : again ? m->number : ++m->tx;
-	if (secure == 1) used(m, (uint32_t)(count >> 12));
+	if (secure == 1) used(m, (uint32_t)(count >> 12), what == DECT_DATA);
 	uint8_t security[5] = {what == DECT_REQUEST};	/* for this packet, or for both ways from now on */
 	(void)put32(security + 1, m->hpc);
 	*p++ = (uint8_t)(secure << 4 | (what == DECT_BEACON ? BEACON_HEADER : what == DECT_DATA ? DATA_HEADER : UNICAST_HEADER));

@@ -229,12 +229,20 @@ static enum dect_what ask(struct dect_link *l, uint32_t f, enum dect_what what, 
 	struct esp_sdr_rx_span all;
 	uint64_t opens = when + (uint64_t)((m->rach.half ? 24 : ours + 2) + l->n.tries++ % 3 * 3) * subslot - around * us;
 	const uint64_t end = when + (24 + frame_subslots) * subslot;
-	while (got == DECT_NOTHING && opens < end && dect_air_long(opens, &all) == 0) {
+	int tries = 0, failed = 0;
+	float loudest = 0;
+	while (got == DECT_NOTHING && opens < end) {
+		tries++;
+		if (dect_air_long(opens, &all)) {	/* late, or a gap at a bank's end */
+			failed++, opens = dect_air_now() + 260 * us;
+			continue;
+		}
 		float level[ESP_SDR_RX_SPAN_MAX / part], most = 0;
 		int place[ESP_SDR_RX_SPAN_MAX / part], parts = 0, n = 0;
 		for (unsigned s = 0; s < all.segs; n += (int)all.seg[s++].count)
 			for (int k = 0; k + part <= (int)all.seg[s].count; k += part)
 				place[parts] = n + k, level[parts] = loudness(all.seg[s].words + k, part, 6), most = fmaxf(most, level[parts++]);
+		loudest = fmaxf(loudest, most);
 		if (most > 1.17f * l->quiet) {
 			int k = 0;
 			while (level[k] < (l->quiet + most) / 2) k++;	/* the first place well above the noise */
@@ -246,6 +254,7 @@ static enum dect_what ask(struct dect_link *l, uint32_t f, enum dect_what what, 
 		}
 		opens = dect_air_now() + 60 * us;
 	}
+	if (got == DECT_NOTHING) P("dect: request %lu: no answer; captures %d, failed %d, loudest %.1f, quiet %.1f\n", (unsigned long)l->n.tries, tries, failed, (double)loudest, (double)l->quiet);
 	back_off(l, got == DECT_NOTHING);
 	return got;
 }

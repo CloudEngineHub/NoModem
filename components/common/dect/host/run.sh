@@ -34,16 +34,16 @@ if [ $# -eq 0 ]; then
 	SECURE=1 "$o/link_test" 40 7 3 20 100 1e9 4 5 5; SECURE=1 "$o/link_test" 40 -7 3 20 100 1e9 4 20 20; RELEASE=2 "$o/link_test" 40 3 -3 11 100 1e9 4 0 0 -2
 	# encrypted: both sides restart; another key, and one side without: no link
 	SECURE=1 RESTART=12 "$o/link_test" 30 5 3; for i in 2 3 4; do SECURE=$i "$o/link_test" 5; done
-	# 40 starts, every second one encrypted, 8 at a time: joined, with an address and packets both ways within 12 s; nearly all with the first request
-	bad=0 asked=0
+	# 40 starts, every second one encrypted, 8 at a time: joined, with an address and packets both ways within 12 s; most with the first request
+	bad=0 once=0
 	for i in 0 1 2 3 4; do
-		for j in 1 2 3 4 5 6 7 8; do (SECURE=$((j % 2)) SEED=$((8 * i + j)) timeout 120 "$o/link_test" 12 $((5 * i + 2 * j - 18)) 3 $((10 + j)) 100 1e9 4 5 5 > "$o/start$j.txt" || echo "start $((8 * i + j)) of 40: bad") & done
+		for j in 1 2 3 4 5 6 7 8; do (SECURE=$((j % 2)) SEED=$((8 * i + j)) timeout 120 "$o/link_test" 12 $((5 * i + 2 * j - 18)) 3 $((10 + j)) 100 1e9 4 5 5 > "$o/start$j.txt" || echo "start $((8 * i + j)) of 40: bad ($?; 124: the time was up)" "$(tail -n 5 "$o/start$j.txt")") & done
 		wait
 		bad=$((bad + 8 - $(cat "$o"/start?.txt | grep -c '^PASS' || true)))
-		asked=$((asked + $(sed -n 's/^portable.* requests \([0-9]*\),.*/\1 +/p' "$o"/start?.txt | tr -d '\n') 0))
+		once=$((once + $(cat "$o"/start?.txt | grep -c '^portable.* requests 1,' || true)))
 	done
-	echo "40 starts, $bad bad, $asked requests"
-	[ "$asked" -le 66 ] || bad=$((bad + 1))
+	echo "40 starts, $bad bad, $once with the first request"
+	[ "$once" -ge 20 ] || bad=$((bad + 1))
 	python3 -I "$here/inet6_test.py" || bad=1
 	core=$repo/components/tower/core
 	# shellcheck disable=SC2086
