@@ -459,7 +459,7 @@ idf.py -p <port> build flash
 ```
 
 Let the PC take the port, from the repository root: `python3 scripts/lab/internet.py <port>`. What you type there goes to the cell. Start it with
-one line, up to three cards of one test network (001 or 999) on it:
+one line, up to eight cards of one test network (001 or 999) on it; four devices can be connected at the same time:
 
 ```
 s <seconds> <power step, 0 to 17> <barred, 0 or 1> <receiver gain, 0 to 90> [<cell's number, 0 to 503>] <IMSI> <K, 32 hex digits> <OPc, 32 hex digits>
@@ -470,7 +470,7 @@ Over our cable, step 8 and gain 70 were right: the device read -84 dBm. Start wi
 | Type | What |
 |---|---|
 | `t 99910001 Hello` | A text to the first card's device, also when it rests; `99910002` is the second card's. A device's texts to `15550100` appear here |
-| `p 5` | The cell pings the connected device every 5 seconds; `p 0` ends it. The answers are counted in the line that comes every 5 seconds |
+| `p 5` | The cell pings each connected device every 5 seconds; `p 0` ends it. The answers are counted in the line that comes every 5 seconds |
 | any other key | The cell falls silent at once |
 
 All data goes the way that every NB-IoT device must know: inside the signalling messages, encrypted ("control plane"). So it is slow: a ping takes
@@ -560,7 +560,7 @@ They need no board and send nothing. Linux, a C compiler with 32-bit support (`g
 | `components/modem/nr_ue/host/run.sh` | The 5G phone's access and sign-in against the cell's code, then minutes of its life: rest, texts, lost cells |
 | `components/common/umts/host/run.sh` | 3G ciphers against published values, messages, phone and cell against each other |
 | `components/tower/umts/host/run.sh` | The 3G apps themselves, each a process, over a made-up cable |
-| `components/tower/nb/host/run.sh` | The NB-IoT cell: signals up and down, messages; with Python's `numpy` and `pycrate` a made-up device signs in, rests, pings and texts, with lost blocks too. Given a folder with srsRAN 4G's source and build, that judges the signals down |
+| `components/tower/nb/host/run.sh` | The NB-IoT cell: signals up and down, messages; with Python's `numpy` and `pycrate` a made-up device signs in, rests, pings and texts, with lost blocks too, and up to eight at once. Given a folder with srsRAN 4G's source and build, that judges the signals down |
 | `components/common/dect/host/run.sh` | Both sides of a DECT NR+ link in simulated time: drifting crystals, breaks, lost packets, a weak signal, IPv6, encryption with wrong keys and restarts, 40 starts; `internet.py` with IPv6; the encryption against a second writing of the standard in Python; `dect_pc.py` at a made-up USB port. Given folders with DECT-NR-Plus-SDR and srsRAN 4G, that judges our signal and messages both ways |
 
 The checks on GitHub run these. Four more are optional and not run there: `components/common/nr/host/run.sh` needs recordings

@@ -107,7 +107,7 @@ antenna and a PC are enough.
 | Cell: found by a device that does not know it | done: `%NCELLMEAS` found six of six cell numbers (2, 3, 74, 126, 300, 503) within 24 s, and the modem has signed in with each of them |
 | Cell: a weak signal | open: nothing is repeated, so it does not reach the places NB-IoT is made for |
 | Cell: long sleep (PSM, eDRX), fewer and shorter turns of the radio | open |
-| Cell: several devices at once | open: a second one that signs in takes the place of the first. Up to three cards are known |
+| Cell: several devices at once | on a PC only, with made-up devices: up to eight signed in, four connected at the same time, the others wait for a place. Pings and texts reach the right one, one that vanishes does not hold up the others, one at rest is called while others are connected. With real devices: not tried, there was only one |
 | Cell: its crystal drifts with the chip's temperature | followed by the values stored over the temperature ([how to](getting-started.md)): an NB-IoT cell is found from a cold start |
 | Cell: beside a 4G carrier or in it, two antennas, uplink tones of 3.75 kHz, several tones at once | open; the cell announces that it has none of it |
 | Phone | not begun |
