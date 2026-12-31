@@ -88,6 +88,11 @@ until the other side confirms it, so all of it arrives, once and in order; lost 
 signal it can read just now, from robust (MCS 0) to about ten times as fast (MCS 4). The portable side keeps its radio on the fixed side's
 frequency all the time.
 
+**IPv6** follows ETSI's profile for it (TS 103 874-3, version 1.2.1): `dect_ip.c`. Packets of up to 1,280 bytes go whole, not compressed, cut and put together again
+by the link. The fixed side is the way to the backend, which is a PC here. There are no router messages: the portable side asks for the network's
+prefix and name server (configuration data, release 2 of TS 103 636-5) and makes its address from them and the numbers of both devices. The
+rest of the link is release 1.
+
 **How it is tested:** by [DECT-NR-Plus-SDR](https://github.com/maximpenner/DECT-NR-Plus-SDR), an open program by Maxim Penner (AGPL-3.0). It reads
 our signal and messages, and we read its. None of its code is in ours; the test links with it on a PC.
 
@@ -97,7 +102,8 @@ A filter for 1.9 GHz in the cable should help.
 
 **Where it leaves the standard:** before a random access a device must listen until the moment it sends, and send only if the channel is free.
 Our radio needs 0.036 ms to turn around (measured), and the program stops listening 0.15 ms before it sends. We found nothing in the standard
-that allows such a gap. So the app sends in a lab build only, for boards on a cable. Also missing: security, joining the good parts of a packet and its repeats, more than one link.
+that allows such a gap. So the app sends in a lab build only, for boards on a cable. Also
+missing: security, joining the good parts of a packet and its repeats, more than one link, and for IPv6 packets between devices and multicast.
 
 ## Where to look in the code
 

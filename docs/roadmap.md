@@ -119,13 +119,16 @@ antenna and a PC are enough.
 | Item | Status |
 |---|---|
 | Signal and messages | done on a PC, both ways against [DECT-NR-Plus-SDR](https://github.com/maximpenner/DECT-NR-Plus-SDR), an independent program |
-| Two boards: beacon, sign-in, data both ways | done over a cable, with numbered pieces of data; no internet yet |
+| Two boards: beacon, sign-in, data both ways | done over a cable, with numbered pieces of data |
 | Lost packets repeated, all data in order | done over a cable, one board at the end of its range: 10 minutes, twice, the last time about 26,900 and 29,600 pieces, all right and in order |
 | Two boards for 10 minutes without losing the link | done, one run |
 | With another maker's device | open |
 | Listening until the moment of sending | open; the radio's turn leaves a gap of 0.04 ms at best, 0.15 ms now, which the standard does not allow |
-| IP over it (the standard knows IPv6 only) | open |
-| Encryption, packets longer than 0.4 ms from us, more than one link | open |
+| Internet (IPv6, by ETSI's profile) through a PC | done over a cable, one run, one board at the end of its range: an address 0.9 s after the start, 600 of 600 pings to a site in 10 minutes (162 ms on the mean), a name, a page, a file of 89 kB at 7.8 kB/s; one link for 14 minutes |
+| Ping towards the weak side | open: 80 to 230 ms, about 20 ms for each packet it takes; the slowest kind of signal cuts one ping into six. One in seven packets is lost there at any speed, so slower does not help as the standard assumes |
+| The app on the board only; a computer behind it | open |
+| Shorter headers for IPv6 (compression), packets between devices, multicast | open; the profile leaves them to the device |
+| Encryption, more than one link | open |
 
 Reports help too: a [scan report](../.github/ISSUE_TEMPLATE/scan-report.yml) or a
 [board report](../.github/ISSUE_TEMPLATE/board-report.yml) tells which boards, antennas and bands work.

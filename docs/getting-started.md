@@ -497,9 +497,28 @@ idf.py -p <port> build flash
 |---|---|
 | `ft 0 1667` | The fixed side at power step 0, the weakest of 0 to 17 (raise it until `SNR` in the report is above 10 dB), on channel 1667 (1890.4 MHz); odd channels 1657 to 1677. A third number is the receiver's gain, 60 unless given; a fourth the fastest kind of signal for data, 0 (robust) to 4 (fast), 4 unless given: the other side's answers say which one is used |
 | `pt 0 1667` | The portable side: finds a fixed one on that channel, joins it and stays |
-| `send Hello` | A text to the other side |
 | `load` | A numbered piece of data in every packet, checked by the other side; `load 0` ends it |
 | `off` | Ends it, with a line of results |
+
+**The internet over DECT NR+** (IPv6). The PC on the fixed side's board brings it, with the program of the test cells. Start that program and type the
+fixed side's line into it; it runs until you type anything else:
+
+```sh
+python3 scripts/lab/internet.py <port of the fixed side>
+net 0 1667
+```
+
+On the other board, at its console:
+
+| Type | What |
+|---|---|
+| `join 0 1667` | The portable side as a network interface: online when it says its address |
+| `ping 60`, `ping 60 example.com` | A ping a second to the fixed side, or to a site |
+| `name example.com`, `get example.com` | A name lookup; a page over TCP |
+| `off` | Ends the link |
+
+A site without IPv6 is reached all the same: the PC gives its name an IPv6 address made from the IPv4 one, and goes there by IPv4. In your own app it is
+the interface of [Sockets](sockets.md), with `CONFIG_LTE_RADIO_DECT`, `dect_ue` in `REQUIRES` and IPv6 sockets.
 
 ## Tests on a PC
 
@@ -517,7 +536,7 @@ They need no board and send nothing. Linux, a C compiler with 32-bit support (`g
 | `components/common/umts/host/run.sh` | 3G ciphers against published values, messages, phone and cell against each other |
 | `components/tower/umts/host/run.sh` | The 3G apps themselves, each a process, over a made-up cable |
 | `components/tower/nb/host/run.sh` | The NB-IoT cell: signals up and down, messages; with Python's `numpy` and `pycrate` a made-up device signs in, rests, pings and texts, with lost blocks too. Given a folder with srsRAN 4G's source and build, that judges the signals down |
-| `components/common/dect/host/run.sh` | Both sides of a DECT NR+ link in simulated time: drifting crystals, breaks, lost packets, a weak signal. Given folders with DECT-NR-Plus-SDR and srsRAN 4G, that judges our signal and messages both ways |
+| `components/common/dect/host/run.sh` | Both sides of a DECT NR+ link in simulated time: drifting crystals, breaks, lost packets, a weak signal, IPv6, 40 starts; `internet.py` with IPv6. Given folders with DECT-NR-Plus-SDR and srsRAN 4G, that judges our signal and messages both ways |
 
 The checks on GitHub run these. Four more are optional and not run there: `components/common/nr/host/run.sh` needs recordings
 of 5G cells and `components/tower/nr/host/run.sh` srsRAN 4G's source and build (it judges the 5G cell's signals), as does
