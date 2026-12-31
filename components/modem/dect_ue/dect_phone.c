@@ -1,12 +1,15 @@
 /* SPDX-License-Identifier: AGPL-3.0-or-later */
 /* See dect_phone.h. */
+#include <stdio.h>
 #include <string.h>
 
 #include <esp_sdr/esp_sdr_tx.h>
 
+#include "board_xtal.h"
 #include "dect_ip.h"
 #include "dect_phone.h"
 #include "lte_ue_priv.h"
+#include "s3_lte_sec.h"
 #include "sdr_os.h"
 
 static struct lte_ue me;
@@ -14,6 +17,23 @@ static struct lte_ue_config settings;
 static const struct lte_ue_hold *hooks;
 static struct dect_link link;
 static struct dect_ip ip;
+
+static uint8_t keys[32];
+static bool have_keys;
+const uint8_t *dect_link_keys(void) { return have_keys ? keys : NULL; }
+int dect_link_set_keys(const char *hex, size_t length)
+{
+	unsigned v;
+	have_keys = false, wipe(keys, sizeof(keys));
+	if (!hex) return 0;
+	for (int i = 0; length == 64 && i < 32 && sscanf(hex + 2 * i, "%2x", &v) == 1; have_keys = ++i == 32) keys[i] = (uint8_t)v;
+	return have_keys ? 0 : -1;
+}
+static const char counter[] = "dect_hpc";
+static void keep(struct dect_mac *m)
+{
+	if (board_value_store(counter, (int32_t)m->kept)) sdr_console_printf("dect: the counter cannot be stored: off\n"), ((struct dect_link *)m)->stop = true;
+}
 
 bool dect_link_ready(struct dect_link *l, int32_t khz, int32_t ppb, int step)
 {
@@ -27,7 +47,12 @@ bool dect_link_ready(struct dect_link *l, int32_t khz, int32_t ppb, int step)
 	l->work = work, l->room = room, l->khz = khz, l->ppb = l->wanted = ppb;
 	l->mac.device = device, l->mac.id = (uint16_t)(1 + esp_random() % 0xfffe), l->mac.mcs = 4;
 	while (l->mac.power < 15 && 4 * powers[l->mac.power + 1] <= esp_sdr_tx_power(step)) l->mac.power++;
-	return work && room;
+	/* The keys' counter goes on where it was, the first time from anywhere: then boards that lost theirs hardly meet again. */
+	int32_t kept = (int32_t)(esp_random() >> 1);
+	if (have_keys) (void)board_value_load(counter, &kept), dect_mac_secure(&l->mac, keys, (uint32_t)kept, keep);
+	const bool over = have_keys && (uint32_t)kept >> 28 == 15;
+	sdr_console_printf("dect: %s\n", over ? "the counter is at its end" : have_keys ? "encrypted, only with sides that have the same keys" : "NOT encrypted: no keys");
+	return work && room && !over;
 }
 
 static int next(void *user, uint8_t *to) { return (void)user, (int)hooks->next_ul(hooks->arg, to, DECT_IP_MOST); }
@@ -79,7 +104,7 @@ lte_ue_err_t lte_ue_send_text(const char *number, const char *text) { return (vo
 
 /* No SIM: as if one were there. */
 void s3_softsim_set(const struct s3_softsim_profile *p) { (void)p; }
-void s3_softsim_clear(void) { }
+void s3_softsim_clear(void) { (void)dect_link_set_keys(NULL, 0); }
 bool s3_softsim_loaded(void) { return true; }
 void s3_softsim_keep(bool on) { (void)on; }
 bool s3_softsim_recall(bool crashed) { return (void)crashed, false; }

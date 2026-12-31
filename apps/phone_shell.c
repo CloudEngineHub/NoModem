@@ -31,6 +31,7 @@ static volatile unsigned losses;	/* of the address */
 static struct lte_event_connected ours;	/* our address, the name server's */
 #ifdef CONFIG_LTE_RADIO_DECT
 enum { family = AF_INET6, address_size = sizeof(struct sockaddr_in6) };
+#include "dect_phone.h"
 #else
 enum { family = AF_INET, address_size = sizeof(struct sockaddr_in) };
 #endif
@@ -241,12 +242,18 @@ static bool run(char **w, int n)
 }
 
 /* The console's `softsim load`, for a card that is not of a test network: it shows nothing of it, and a reset forgets it. */
+#ifdef CONFIG_LTE_RADIO_DECT
+static int sim_install(const char *hex, size_t len) { return on ? -1 : dect_link_set_keys(hex, len); }	/* no SIM: the network's keys */
+static bool sim_loaded(void) { return dect_link_keys() != NULL; }
+#else
 static int sim_install(const char *hex, size_t len) { return lte_netif_set_sim_profile(hex, len) == ESP_OK ? 0 : -1; }
+static bool sim_loaded(void) { return lte_netif_has_sim(); }
+#endif
 static const char *sim_clear(void) { return lte_netif_set_sim(NULL) == ESP_OK ? "SoftSIM profile empty" : "off first"; }
 
 static void console(void *arg)
 {
-	static const struct lab_shell shell = {LTE_BUILD_STAMP, sim_install, lte_netif_has_sim, sim_clear, run};
+	static const struct lab_shell shell = {LTE_BUILD_STAMP, sim_install, sim_loaded, sim_clear, run};
 	(void)arg;
 	P("%s " LTE_BUILD_STAMP " reset=%d: ready\n", title, (int)esp_reset_reason());
 	heap();

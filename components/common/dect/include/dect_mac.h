@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: AGPL-3.0-or-later */
 /* DECT NR+ (ETSI TS 103 636-4, version 1.5.1): the MAC's messages and what one link remembers, for the fixed side (FT, the access point) and the
- * portable side (PT). No security, one link. User data goes as DLC service type 3 (part 5) without routing: one HARQ process, a piece or its
+ * portable side (PT). One link. With keys all packets are ciphered and checked (mode 1, 5.9); without them none. User data goes as DLC service type 3 (part 5) without routing: one HARQ process, a piece or its
  * segment is repeated until the other side confirms it, so all arrive, once and in order. A block that could not be read is asked for anew (feedback
  * format 6). Data goes at the MCS the other side says it can read, the CQI in its answers. */
 #ifndef DECT_MAC_H_
@@ -27,6 +27,12 @@ struct dect_mac {
 	uint16_t beacon_every;
 	struct { uint8_t start, length, every, from, window; bool half; uint16_t cw_min, cw_max; } rach;	/* half: the answer's window begins half a frame after the request, else 3 subslots behind it */
 	struct { uint8_t down, down_length, up, up_length, every; int16_t sfn; } share;	/* the scheduled places, from frame sfn on; -1: from the answer's */
+	/* Security: the integrity's key, then the cipher's, 16 bytes each. A packet's count is its HPC and 12 bits of sequence number. */
+	bool secure;
+	uint8_t keys[32];
+	uint32_t hpc, kept, beacon_hpc;	/* the highest we have used or heard, none was ever above kept; the last beacon's */
+	void (*keep)(struct dect_mac *m);	/* stores kept, for good, now: every 65,536 HPCs, 1.8 hours at the fixed side */
+	uint64_t tx, rx, seen;		/* the last one sent, the highest heard; bit n: rx - n was heard */
 	/* User data: one piece waits until it is confirmed (then waiting is 0 again); what comes goes to in(). */
 	uint8_t out[DECT_PIECE];
 	uint16_t waiting;
@@ -41,19 +47,22 @@ struct dect_mac {
 	bool refused;			/* a NACK came for it: its control field was seen */
 	bool new_out, new_in, in_known, in_done;	/* the new data indications; the block of the last one was read */
 	uint8_t answer, cqi;		/* to give: 1 ACK, 2 NACK; what we can read, coded */
-	uint16_t number, next, sn_out, sn_in;	/* the MAC's of the piece and the next one, the DLC's of the piece and the last one heard */
+	uint64_t number;		/* the packet's count when the segment first went out */
+	uint16_t sn_out, sn_in;		/* the DLC's of the piece and the last one heard */
 	uint32_t partner;		/* whom they belong to */
 	uint8_t in_part[DECT_PIECE];	/* the segments heard of piece in_number */
 	uint16_t in_number, in_have;
-	/* Segments sent, repeated; pieces confirmed, heard; packets heard twice, not read; beacons: heard (PT), sent (FT). */
-	struct { uint32_t sent, again, done, heard, twice, unread, beacons; } n;
+	/* Segments sent, repeated; pieces confirmed, heard; packets heard twice, not read, not made with our keys; beacons: heard (PT), sent (FT). */
+	struct { uint32_t sent, again, done, heard, twice, unread, foreign, beacons; } n;
 };
+/* Before the first packet, at every start: kept: what keep() stored last, with these keys or others; the first time by chance. */
+void dect_mac_secure(struct dect_mac *m, const uint8_t keys[32], uint32_t kept, void (*keep)(struct dect_mac *m));
 /* The most user data that goes in one packet as the link is now; a longer piece goes in segments. */
 int dect_mac_room(const struct dect_mac *m);
 /* A packet of 2 subslots, or up to DECT_LONGEST with data: control field and block; returns the control field's type. */
 int dect_mac_make(struct dect_mac *m, enum dect_what what, uint8_t control[10], uint8_t *block);
 /* A control field of type 2, before its block: takes the other side's answer; good: the block could be read. */
 void dect_mac_answer(struct dect_mac *m, const uint8_t *control, bool good);
-/* What a packet was, if it is for us; it has changed m already. */
-enum dect_what dect_mac_heard(struct dect_mac *m, int type, const uint8_t *control, const uint8_t *block, int size);
+/* What a packet was, if it is for us; it has changed m already, and the block. */
+enum dect_what dect_mac_heard(struct dect_mac *m, int type, const uint8_t *control, uint8_t *block, int size);
 #endif

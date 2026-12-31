@@ -4,6 +4,7 @@
  *   - HMAC-SHA-256:  RFC 4231 test cases 1 and 2.
  *   - 128-EIA2:      3GPP TS 33.401 Annex C (the AES-CMAC integrity test set; via Open5GS's security-test.c).
  *   - 128-EEA2:      3GPP TS 33.401 Annex C (the AES-CTR ciphering test set; via Open5GS's security-test.c).
+ *   - AES-CMAC, AES-CTR: NIST SP 800-38B D.1 (examples 1 to 4) and SP 800-38A F.5.1.
  *   - KDF chain:     an independent implementation (srsRAN test_security_kdf.cc) for K_ASME, K_NASenc/int, K_eNB,
  *                    K_RRCenc/int and K_UPenc -- its K_ASME uses MCC 001 / MNC 01 (our test PLMN 001-01).
  *   - MILENAGE:      3GPP TS 35.208 Test Set 3 (f1, f1*, f2, f3, f4, f5, f5* and OPc; the shared onomondo-uicc code).
@@ -96,6 +97,23 @@ static void test_eia2_eea2(void)
 	check("128-EEA2 decipher round trip", out, plain, n);
 }
 
+/* --- NIST: the bare CMAC and CTR (DECT NR+) --- */
+static void test_nist(void)
+{
+	printf("NIST SP 800-38B D.1, SP 800-38A F.5.1:\n");
+	uint8_t key[16], text[64], out[64], counter[16];
+	static const struct { size_t n; const char *mac; } cmacs[] = {{0, "bb1d6929e95937287fa37d129b756746"}, {16, "070a16b46b4d4144f79bdd9dd04a287c"}, {40, "dfa66747de9ae63030ca32611497c827"}, {64, "51f0bebf7e3b9d92fc49741779363cfe"}};
+	unhex("2b7e151628aed2a6abf7158809cf4f3c", key, 16);
+	unhex("6bc1bee22e409f96e93d7e117393172aae2d8a571e03ac9c9eb76fac45af8e5130c81c46a35ce411e5fbc1191a0a52eff69f2445df4f9b17ad2b417be66c3710", text, 64);
+	for (unsigned i = 0; i < 4; i++) s3_lte_cmac(key, text, cmacs[i].n, out), check("AES-CMAC", out, cmacs[i].mac, 16);
+	unhex("f0f1f2f3f4f5f6f7f8f9fafbfcfdfeff", counter, 16);
+	s3_lte_ctr(key, counter, text, 64, out);
+	check("AES-CTR", out, "874d6191b620e3261bef6864990db6ce9806f66b7970fdff8617187bb9fffdff5ae4df3edbd5d35e5b4f09020db03eab1e031dda2fbe03d1792170a0f3009cee", 64);
+	unhex("f0f1f2f3f4f5f6f7f8f9fafbfcfdfeff", counter, 16);
+	s3_lte_ctr(key, counter, out, 35, out);
+	check("AES-CTR back in its place, 35 bytes", out, "6bc1bee22e409f96e93d7e117393172aae2d8a571e03ac9c9eb76fac45af8e5130c81c", 35);
+}
+
 /* --- KDF chain vs an independent implementation (srsRAN), PLMN 001-01 --- */
 static void test_kdf(void)
 {
@@ -164,6 +182,7 @@ int main(void)
 {
 	test_hmac();
 	test_eia2_eea2();
+	test_nist();
 	test_kdf();
 	test_milenage();
 	printf("\nlte_sec: %s (%d checks failed)\n", fails ? "FAIL" : "PASS", fails);

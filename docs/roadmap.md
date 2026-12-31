@@ -128,7 +128,8 @@ antenna and a PC are enough.
 | Ping towards the weak side | open: 80 to 230 ms, about 20 ms for each packet it takes; the slowest kind of signal cuts one ping into six. One in seven packets is lost there at any speed, so slower does not help as the standard assumes |
 | The app on the board only; a computer behind it | open |
 | Shorter headers for IPv6 (compression), packets between devices, multicast | open; the profile leaves them to the device |
-| Encryption, more than one link | open |
+| Encryption (the standard's mode 1) | done on a PC, against a second writing of the standard; not yet on boards |
+| More than one link | open |
 
 Reports help too: a [scan report](../.github/ISSUE_TEMPLATE/scan-report.yml) or a
 [board report](../.github/ISSUE_TEMPLATE/board-report.yml) tells which boards, antennas and bands work.

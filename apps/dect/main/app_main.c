@@ -1,5 +1,7 @@
 /* SPDX-License-Identifier: AGPL-3.0-or-later */
 /* dect: the ESP32-S3 as either side of a DECT NR+ link, 1.7 MHz wide in 1880 to 1900 MHz. Nothing is sent before ft, pt, net or join.
+ * Encrypted if both sides have the network's keys: 64 hex characters in a file (openssl rand -hex 32), loaded with scripts/load_sim.py after every reset, as other
+ * phones' SIM. A side with keys and one without do not hear each other.
  *   ft <step> [channel] [gain] [MCS]   the fixed side: beacon, random access, one link. Step: 0, the weakest, to 17; channel: odd, 1657 to 1677;
  *                                gain: the receiver's, 60; MCS: of the data it sends, 0 to 4 at most, 4 unless given; the other side's answers say which
  *   pt <step> [channel] [gain] [MCS]   the portable side: finds a fixed one, joins it and stays, again after a lost link
@@ -83,10 +85,10 @@ static void poll(struct dect_link *l)
 static void told(const char *what, const struct dect_link *l)
 {
 	const struct dect_mac *const m = &l->mac;
-	const unsigned long n[] = {m->n.sent, m->n.again, m->n.done, m->n.heard, m->n.twice, m->n.unread, right, wrong, gaps, m->n.beacons, l->n.missed, l->n.links, l->n.drops, l->n.tries, l->n.busy, l->n.tunes, l->n.sent, l->n.late};
-	P("%s %s %lu s: %s; packets with data %lu, repeated %lu; pieces confirmed %lu, in %lu, twice %lu, not read %lu; checked: right %lu, wrong %lu, GAPS %lu\n", what, m->fixed ? "ft" : "pt", (unsigned long)((sdr_uptime_ms() - since) / 1000), m->linked ? "linked" : "no link", n[0], n[1], n[2], n[3], n[4],
-	  n[5], n[6], n[7], n[8]);
-	P("  beacons %s %lu, missed %lu; links %lu, lost %lu; requests %lu, channel busy %lu; retunes %lu; packets sent %lu, too late %lu, %ld us to spare\n", m->fixed ? "sent" : "heard", n[9], n[10], n[11], n[12], n[13], n[14], n[15], n[16], n[17], (long)dect_air_spare_us);
+	const unsigned long n[] = {m->n.sent, m->n.again, m->n.done, m->n.heard, m->n.twice, m->n.unread, m->n.foreign, right, wrong, gaps, m->n.beacons, l->n.missed, l->n.links, l->n.drops, l->n.tries, l->n.busy, l->n.tunes, l->n.sent, l->n.late};
+	P("%s %s %lu s: %s; packets with data %lu, repeated %lu; pieces confirmed %lu, in %lu, twice %lu, not read %lu, not genuine %lu; checked: right %lu, wrong %lu, GAPS %lu\n", what, m->fixed ? "ft" : "pt", (unsigned long)((sdr_uptime_ms() - since) / 1000), m->linked ? "linked" : "no link", n[0], n[1], n[2], n[3], n[4],
+	  n[5], n[6], n[7], n[8], n[9]);
+	P("  beacons %s %lu, missed %lu; links %lu, lost %lu; requests %lu, channel busy %lu; retunes %lu; packets sent %lu, too late %lu, %ld us to spare\n", m->fixed ? "sent" : "heard", n[10], n[11], n[12], n[13], n[14], n[15], n[16], n[17], n[18], (long)dect_air_spare_us);
 	P("  MCS now %d; level %.0f, quiet %.1f, SNR %.1f dB (usual %.1f, doubt %.1f), carrier %.0f Hz, start %.2f us off\n", m->now, (double)l->level, (double)l->quiet, (double)l->snr, (double)l->usual, (double)l->doubt, (double)l->hz, (double)l->late_us);
 }
 

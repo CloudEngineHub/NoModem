@@ -4,6 +4,8 @@
  * [% of the packets spoiled on the way to the fixed side] [the same to the portable one]
  * [dB of the copy at 7/5 of the frequency that the fixed side hears]: what reading and building takes on the chip is charged.
  * IP=1: IPv6 packets of 40 to 1,280 bytes each way (dect_ip.h), after the portable side has asked for its address; RELEASE=2: as if the portable side had said so.
+ * SECURE=1: both sides have the same keys; 2: other ones; 3: the fixed side none; 4: the portable side none: no link then. RESTART=<s>: at that time both boards restart, with
+ * the same numbers and nothing left but the stored counter. Always: no counter block comes twice with something else.
  * WARM=<ppm a minute>: the fixed side's crystal goes away, too, and it is told so every second (board_xtal_watch()). */
 #include <errno.h>
 #include <math.h>
@@ -15,6 +17,7 @@
 #include "../../esp_sdr/src/esp_sdr_pll.h"
 #include "dect_ip.h"
 #include "dect_link.h"
+#include "s3_lte_sec.h"
 
 #ifndef ROUNDS
 #define ROUNDS 6	/* dect_hear.c */
@@ -25,8 +28,9 @@ static int mcs = 4, spoiled[2];
 static bool with_ip;
 static double copy;	/* its part of the signal */
 static uint32_t bytes[2];
-static double fc = 1890.432e6, snr = 25, cost = 1, drift, warm, wander, until, cut = 1e9;	/* s; wander: the beacons beside their true times */
-struct side { double now /* true time */, rest /* of a cycle */, ppm, corr, left, phase; uint64_t cycles; uint32_t bank[3][words_most], capture[ESP_SDR_RX_SPAN_MAX]; struct dect_link l; struct dect_ip ip; double online; bool warm[8], other; uint32_t good, wrong, next, due; };
+static int secure;
+static double restart = 1e9, first /* beacon */, fc = 1890.432e6, snr = 25, cost = 1, drift, warm, wander, until, cut = 1e9;	/* s; wander: the beacons beside their true times */
+struct side { double now /* true time */, rest /* of a cycle */, ppm, corr, left, phase; uint64_t cycles; uint32_t bank[3][words_most], capture[ESP_SDR_RX_SPAN_MAX]; struct dect_link l; struct dect_ip ip; double online; bool warm[8], other, restarted; uint32_t kept; uint32_t good, wrong, next, due; };
 static struct side side[2];
 static _Thread_local struct side *me;
 static struct sent { int by, count, dice; double from, hz, lo; float *iq; } sent[kept];
@@ -63,7 +67,6 @@ int dect_air_send(int bank, int words, int tail, uint64_t at)
 	const double t = true_time(at);
 	if (t < me->now + 60e-6) return -ETIME;
 	go(t - 150e-6), spend(0, 36);	/* the turn */
-	static double first;
 	if (me == side && bank == 2) first = first ? first : t, wander = fmax(wander, fabs(remainder(t - first, 0.1)));
 	if (t < me->now + 10e-6) return -ETIME;
 	struct sent s = {.by = (int)(me - side), .lo = lo(me, t), .count = count, .dice = rand() % 100, .from = t, .hz = lo(me, t), .iq = malloc(8 * (size_t)count)};
@@ -78,6 +81,24 @@ int dect_air_send(int bank, int words, int tail, uint64_t at)
 	go(t + count / 40e6 + 40e-6);
 	return 0;
 }
+/* What a side ciphers itself, by its counter block. */
+void __real_s3_lte_ctr(const uint8_t *, uint8_t *, const uint8_t *, size_t, uint8_t *);
+static unsigned repeats;
+void __wrap_s3_lte_ctr(const uint8_t *key, uint8_t *counter, const uint8_t *in, size_t bytes, uint8_t *out)
+{
+	static _Thread_local struct { uint8_t block[16], text[256]; } *all;
+	static _Thread_local unsigned n;
+	const bool ours = (uint32_t)(counter[0] << 24 | counter[1] << 16 | counter[2] << 8 | counter[3]) == me->l.mac.device;
+	if (!all) all = calloc(1 << 16, sizeof(*all));
+	if (ours) {
+		unsigned k = 0;
+		while (k < n && memcmp(all[k].block, counter, 16)) k++;
+		if (k == n && n < 1 << 16) memcpy(all[n].block, counter, 16), memcpy(all[n++].text, in, bytes < 256 ? bytes : 256);
+		else repeats += memcmp(all[k].text, in, bytes < 256 ? bytes : 256) != 0;
+	}
+	__real_s3_lte_ctr(key, counter, in, bytes, out);
+}
+static void keep(struct dect_mac *m) { side[!m->fixed].kept = m->kept; }
 static float gauss(void) { return sqrtf(-2 * logf(((float)rand() + 1) / ((float)RAND_MAX + 1))) * cosf(6.2831853f * (float)rand() / (float)RAND_MAX); }
 int dect_air_hear(uint64_t at, int count, const uint32_t **words, uint64_t *first)
 {
@@ -172,7 +193,7 @@ static void got(void *user, const uint8_t *p, int size)
 	struct side *const s = user;
 	uint32_t n;
 	memcpy(&n, p + 40, 4);
-	bool good = n == s->due && !memcmp(p + 24, s->ip.address, 16);
+	bool good = (n == s->due || s->due == ~0U) && !memcmp(p + 24, s->ip.address, 16);
 	for (int i = 44; good && i < size; i++) good = p[i] == (uint8_t)(n * 7 + (uint32_t)i);
 	if (!good) printf("packet %u of %d bytes, %u was due\n", n, size, s->due);
 	s->due = n + 1, bytes[s - side] += (uint32_t)size, good ? s->good++ : s->wrong++;
@@ -194,7 +215,7 @@ static void in(void *user, const uint8_t *data, int size, bool routed)
 static void poll(struct dect_link *l)
 {
 	struct side *const s = me;
-	if (s->now > until) l->stop = true;
+	if (s->now > until || (!s->restarted && s->now > restart)) l->stop = true;
 	const double by_now = off(s, s->now) * 1e9;
 	if (s == side && fabs(by_now - l->wanted) >= 100) l->wanted = (int32_t)by_now;
 	if (with_ip) {
@@ -224,10 +245,21 @@ static void *run(void *arg)
 	l->work = aligned_alloc(64, (DECT_WORK + 63) & ~63), l->room = aligned_alloc(64, (4 * DECT_ROOM + 63) & ~63);
 	l->khz = 1890432, l->residual_hz = (float)(me->left = plan(0)), l->poll = poll, l->mac.mcs = (uint8_t)mcs, l->mac.power = 10, l->mac.in = in, l->mac.user = me;
 	l->mac.device = me == side ? 0x11223344 : 0x55667788, l->mac.id = me == side ? 0x1234 : 0x5678;
+	static const uint8_t keys[2][32] = {{1, 2, 3, [16] = 4, 5, 6}, {1, 2, 3, [16] = 4, 5, 7}};
+	me->kept = me == side ? 70000 : 5;
+once_more:
+	if (secure && secure != (me == side ? 3 : 4)) dect_mac_secure(&l->mac, keys[secure == 2 && me != side], me->kept, keep);
 	me->ip = (struct dect_ip){.next = next, .got = got, .user = me};
 	if (with_ip && me == side) dect_ip_give(&me->ip, &l->mac, (const uint8_t[]){0xfd, 1, 2, 3, 4, 5, 0, 0}, 9);
 	if (me == side) l->mac.network = 0x12345678, dect_link_fixed(l);
 	else while (!l->stop) (void)dect_link_portable(l, 10);
+	if (me->now < until) {
+		const struct dect_mac was = l->mac;
+		l->mac = (struct dect_mac){.mcs = was.mcs, .power = was.power, .in = in, .user = me, .device = was.device, .id = was.id, .n = was.n};
+		if (me == side) first = 0;
+		me->restarted = true, l->stop = false, me->due = ~0U /* one may be lost */, go(me->now + (me == side ? 0.5 : 0.8));
+		goto once_more;
+	}
 	go(1e9);
 	return NULL;
 }
@@ -237,6 +269,8 @@ int main(int c, char **v)
 	side[1].ppm = c > 2 ? atof(v[2]) : 5, drift = c > 3 ? atof(v[3]) : 0, snr = c > 4 ? atof(v[4]) : 25, cost = c > 5 ? atof(v[5]) / 100 : 1, cut = c > 6 ? atof(v[6]) : 1e9;
 	if (c > 7) mcs = atoi(v[7]);
 	with_ip = getenv("IP") != NULL;
+	if (getenv("SECURE")) secure = atoi(getenv("SECURE"));
+	if (getenv("RESTART")) restart = atof(getenv("RESTART"));
 	if (getenv("WARM")) warm = atof(getenv("WARM"));
 	for (int i = 0; i < 2 && c > 8 + i; i++) spoiled[i] = atoi(v[8 + i]);
 	if (c > 10) copy = pow(10, atof(v[10]) / 20);
@@ -251,13 +285,15 @@ int main(int c, char **v)
 		const struct dect_link *const l = &side[i].l;
 		printf("%s: pieces sent %u, repeated %u, confirmed %u, heard %u, twice %u, not read %u, right %u, wrong %u; beacons %u, missed %u; sent %u, late %u, busy %u, requests %u, links %u, lost links %u, retunes %u; MCS %d; start %.2f us off, carrier %.0f Hz, SNR %.1f; %u bytes a second\n", i ? "portable" : "fixed   ", l->mac.n.sent, l->mac.n.again,
 		       l->mac.n.done, l->mac.n.heard, l->mac.n.twice, l->mac.n.unread, side[i].good, side[i].wrong, l->mac.n.beacons, l->n.missed, l->n.sent, l->n.late, l->n.busy, l->n.tries, l->n.links, l->n.drops, l->n.tunes, l->mac.now, l->late_us, l->hz, l->snr, (unsigned)(bytes[i] / until));
-		const uint32_t breaks = cut < until;
+		const uint32_t breaks = (cut < until) + (restart < until);
 		static const int most[] = {1000, 2900, 4500, 6000, 8800};	/* bytes a second at each MCS */
 		const double rate = copy ? 500 : spoiled[i] ? 700 : (cost > 1.05 ? 0.3 : 0.75) * most[mcs];	/* with room: no two runs are the same */
-		bad |= side[i].wrong || (i && l->n.links != 1 + breaks) || l->n.drops != breaks || side[i].good + 2 < side[1 - i].l.mac.n.done || bytes[i] < rate * (100 - spoiled[i]) / 100. * (100 - spoiled[1 - i] / 4.) / 100 * (until - 5 - 9 * breaks) || l->mac.n.beacons < (uint32_t)(i ? 9 * (until - 5 - 8 * breaks) * (97 - spoiled[1]) / 100 : 9 * until);
+		bad |= side[i].wrong || (i && l->n.links != 1 + breaks) || (restart > until && l->n.drops != breaks) || side[i].good + 2 < side[1 - i].l.mac.n.done || bytes[i] < rate * (100 - spoiled[i]) / 100. * (100 - spoiled[1 - i] / 4.) / 100 * (until - 5 - 9 * breaks) || l->mac.n.beacons < (uint32_t)(i ? 9 * (until - 5 - 8 * breaks) * (97 - spoiled[1]) / 100 : 9 * until);
 	}
 	printf("beacons at most %.1f us beside their time\n", 1e6 * wander), bad |= wander > 5e-6;
 	if (with_ip) printf("IPv6 after %.1f s\n", side[1].online), bad |= !side[1].online || !side[0].good || !side[1].good;
+	if (secure > 1) bad = side[0].l.n.links || side[1].l.n.links || side[0].good || side[1].good;
+	if (secure) printf("security: %u and %u packets not genuine; counters used twice: %u\n", side[0].l.mac.n.foreign, side[1].l.mac.n.foreign, repeats), bad |= repeats > 0;
 	puts(bad ? "FAIL" : "PASS");
 	return bad;
 }

@@ -93,8 +93,16 @@ by the link. The fixed side is the way to the backend, which is a PC here. There
 prefix and name server (configuration data, release 2 of TS 103 636-5) and makes its address from them and the numbers of both devices. The
 rest of the link is release 1.
 
+**Encryption** is the standard's mode 1 (part 4, 5.9): AES-128 in counter mode and a check code of 5 bytes (CMAC) in every packet, also in the beacon.
+How the keys get into the devices the standard leaves open: here both boards are given the same ones. Each packet has a counter that must never come
+twice with the same keys. So a board stores in its flash a value that it has not reached yet, and goes on from there after a restart; the fixed side
+tells its counter in the beacon, and who joins begins above both. A packet that was changed, heard before or made without the keys is dropped. What
+release 1 does not cover: the control field in front of each packet is open, so someone who sends can disturb a link, but not read it or put data in.
+The standard does not say clearly at which byte the cipher's block number 0 begins; we take the first ciphered one.
+
 **How it is tested:** by [DECT-NR-Plus-SDR](https://github.com/maximpenner/DECT-NR-Plus-SDR), an open program by Maxim Penner (AGPL-3.0). It reads
-our signal and messages, and we read its. None of its code is in ours; the test links with it on a PC.
+our signal and messages, and we read its. None of its code is in ours; the test links with it on a PC. It has no encryption: that is tested against a second writing of the
+standard in Python and the examples of NIST.
 
 **Two of our boards on a cable:** the chip makes 1890 MHz with a frequency divider that also lets out a second signal at 7/5 of it, 2646 MHz
 (worked out from recordings, not measured there). Another ESP32-S3 hears that too, and if it hears 1890 MHz badly, the two disturb each other.

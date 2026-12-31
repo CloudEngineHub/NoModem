@@ -121,8 +121,33 @@ OUT bool wire_mac_answered(const uint8_t *control)
 }
 static uint8_t text[128];
 static void take(void *user, const uint8_t *data, int size, bool routed) { (void)routed, memcpy(user, data, (size_t)size); }
-OUT int wire_mac_heard(bool fixed, int type, const uint8_t *control, const uint8_t *block, int size, int v[12], char *said)
+/* One side with keys, for secure_test.py; NULL: without. count: where its counter begins. */
+static void keep(struct dect_mac *m) { (void)m; }
+OUT struct dect_mac *wire_side(bool fixed, const uint8_t *keys, uint32_t kept)
 {
+	struct dect_mac *const m = malloc(sizeof(*m));
+	*m = mac_of(fixed), m->in = take, m->user = text;
+	if (keys) dect_mac_secure(m, keys, kept, keep);
+	return m;
+}
+OUT uint32_t wire_side_kept(const struct dect_mac *m) { return m->kept; }
+/* Data: the next piece, or with `again` the last one once more. */
+OUT int wire_side_make(struct dect_mac *m, int what, bool again, uint8_t *control, uint8_t *block)
+{
+	if (!again) m->on_way = m->held = false, m->through = 0, m->now = 1, m->waiting = 11, m->new_out = !m->new_out, m->sn_out = (m->sn_out + 1) & 0x3ff, memcpy(m->out, "hello there", 11);
+	return dect_mac_make(m, what, control, block);
+}
+OUT int wire_side_hear(struct dect_mac *m, int type, const uint8_t *control, uint8_t *block, int size, char *said)
+{
+	memset(text, 0, sizeof(text));
+	if (type == 2) dect_mac_answer(m, control, true);
+	const int what = dect_mac_heard(m, type, control, block, size);
+	return strcpy(said, (const char *)text), what;
+}
+OUT int wire_mac_heard(bool fixed, int type, const uint8_t *control, const uint8_t *sent, int size, int v[12], char *said)
+{
+	uint8_t block[DECT_BYTES];
+	memcpy(block, sent, (size_t)size);
 	struct dect_mac m = mac_of(fixed);
 	m.rach.start = m.rach.length = m.rach.every = m.rach.from = m.share.down = m.share.up = m.share.every = 0, m.in = take, m.user = text;
 	memset(text, 0, sizeof(text));
