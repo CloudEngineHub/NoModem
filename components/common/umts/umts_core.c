@@ -270,7 +270,7 @@ static void side_done(struct umts_core *c, unsigned side)
 	if (side == UMTS_CS) (void)send(c, UMTS_SRB_CMD, &(struct umts_rrc){.kind = UMTS_SIDE_RELEASE, .domain = (uint8_t)side});
 }
 
-static uint8_t waiting(const struct umts_core *c, unsigned who) { return c->net->post.boxes ? c->net->post.boxes[who].size : 0; }
+static bool waiting(const struct umts_core *c, unsigned who) { return c->net->post.boxes && nr_box_waits(&c->net->post.boxes[who]); }
 
 static void text(struct umts_core *c, unsigned side, const uint8_t *p, size_t n)
 {
@@ -301,9 +301,9 @@ static void texts(struct umts_core *c, uint32_t now)
 		if (!nas(c, UMTS_CS, out, umts_cc(0, UMTS_CC_SETUP, 0, true, me->caller, out))) c->call = UMTS_CALL_SETUP, c->call_head = 0, me->caller[0] = 0;
 	} else if (s->step == UMTS_ACCEPTED && s->secure && s->request != UMTS_LU_REQUEST) {
 		struct nr_box *const b = &c->net->post.boxes[who];
-		if (!b->size) return;
+		if (!nr_box_go(b)) return;
 		b->cp[4] = ++me->ref;
-		c->texting = nas(c, UMTS_CS, b->cp, b->size) == 0;
+		b->tries += c->texting = nas(c, UMTS_CS, b->cp, b->size) == 0;
 	} else if ((s->step == UMTS_NOTHING || s->step == UMTS_DONE) && me->here[UMTS_CS] && now - me->paged > page_every && me->pages < page_times) {
 		me->paged = now, me->pages++;
 		(void)send(c, UMTS_SRB_CMD, &(struct umts_rrc){.kind = UMTS_PAGING2, .cause = 5 /* terminating low priority signalling */, .domain = UMTS_CS});

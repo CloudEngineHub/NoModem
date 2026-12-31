@@ -193,6 +193,8 @@ static void messages(void)
 	check(parts == 3 && right == 3 && umts_ue_send_text(&phones[0], "+15550100", longer, 3, now) == -ENOENT, "a long one from it, in three parts");
 	no_room = true, came[0][0] = 0;
 	check(!umts_core_text(cells, "99910001", "Later") && !run(8000, text_taken) && box.full && !came[0][0] && boxes[0].size, "no room for a text: the cell keeps it");
+	subs[0].pages = 0;
+	check(!paging(60000, text_taken) && !subs[0].pages && boxes[0].size, "... and does not call for it");
 	no_room = box.full = false;
 	check(!umts_ue_send_text(&phones[0], NULL, NULL, 0, now) && run(20000, text_sent) && phones[0].text_state == NR_TEXT_REPORT && (run(20000, text_taken) || paging(120000, text_taken)) && !strcmp(came[0], "15550100 Later"), "\"room again\": taken, and the text comes once more");
 	run(60000, all_free);

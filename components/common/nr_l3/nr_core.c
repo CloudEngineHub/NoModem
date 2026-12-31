@@ -639,10 +639,10 @@ void nr_core_tick(struct nr_core *c, uint32_t now)
 	if (c->link.failed) c->state = NR_CORE_OVER;
 	else if (c->state < NR_CORE_ACTIVE && now - c->since > NR_CORE_SIGN_IN_MS) c->state = c->state == NR_CORE_MSG4 ? NR_CORE_OVER : NR_CORE_CLOSING;
 	else if (c->state == NR_CORE_ACTIVE && now - c->heard > NR_CORE_IDLE_MS) nr_core_release(c);
-	else if (c->state == NR_CORE_ACTIVE && c->boxes && c->boxes[c->who].size && sub(c)->texts && !c->texting) {
+	else if (c->state == NR_CORE_ACTIVE && c->boxes && sub(c)->texts && !c->texting && nr_box_go(&c->boxes[c->who])) {
 		struct nr_box *b = &c->boxes[c->who];
 		b->cp[4] = ++sub(c)->text_ref;
-		c->texting = send_transport(c, 2, b->cp, b->size, 0, 0, false) == 0;
+		b->tries += c->texting = send_transport(c, 2, b->cp, b->size, 0, 0, false) == 0;
 	}
 }
 
@@ -658,7 +658,7 @@ int nr_core_page(struct nr_core *c, uint32_t frame, uint8_t out[8])
 {
 	for (unsigned i = 0; i < c->count; i++) {
 		struct nr_sub *s = &c->subs[i];
-		if (!s->registered || s->pages >= NR_CORE_PAGES || there(c, i) || !(s->wanted || (c->boxes && c->boxes[i].size && s->texts))) continue;
+		if (!s->registered || s->pages >= NR_CORE_PAGES || there(c, i) || !(s->wanted || (c->boxes && nr_box_waits(&c->boxes[i]) && s->texts))) continue;
 		const uint64_t id = number(c, i);
 		if ((id - frame) & 127) continue;		/* 38.304 7.1 */
 		if (++s->pages == NR_CORE_PAGES) s->wanted = false;

@@ -26,7 +26,7 @@ static bool cipher;
 static bool fast;		/* packets get a dedicated channel */
 static int have;		/* cards */
 static struct { uint32_t frame, pi; bool on; uint8_t block[30]; } page;
-static struct { uint8_t call[phones]; bool waits[cards]; uint32_t state[phones]; } told;	/* what the console was told last */
+static struct { uint8_t call[phones]; uint32_t state[phones]; } told;	/* what the console was told last */
 
 /* The dedicated channel, a call's or packets': each channel's interval being sent (dch_dl_tti()), a signalling block that waits for the next one, whose phone it is */
 static struct {
@@ -211,8 +211,8 @@ void umts_cell_frame(uint32_t f, uint32_t now)
 	wcdma_frame_code(&cell->ring[f % WCDMA_RING], f, bch, paged ? page.block : NULL, data, 8 * (int)size, paged ? page.pi : 0, dd.on ? dd.plan.c : NULL);
 	if (paged) page.on = false, umts_cell_count.pch++, said("page", page.block, 30);
 	for (int i = 0; i < have; i++) {
-		if (told.waits[i] && !boxes[i].size) P("text: phone %d has it\n", i);
-		told.waits[i] = boxes[i].size != 0;
+		const char *const news = nr_box_news(&boxes[i]);
+		if (news) P("text: phone %d %s\n", i, news);
 	}
 	for (int i = 0; i < phones; i++) {
 		const struct umts_core *const c = &cores[i];

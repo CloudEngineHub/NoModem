@@ -199,7 +199,7 @@ static int send_text(struct tower_link *t)
 	p[0] = 0x07, p[1] = dl_nas_transport, p[2] = b->size;
 	memcpy(p + 3, b->cp, b->size);
 	p[3 + 4] = ++kept(t)->ref;
-	t->texting = true;
+	t->texting = true, t->net->post.boxes[t->who].tries++;
 	return send_nas(t, hdr_ciphered, nas, 3U + b->size);
 }
 
@@ -215,7 +215,7 @@ static int send_next(struct tower_link *t)
 		return send_nas(t, t->nas_on ? hdr_ciphered : 0, nas, n);
 	}
 	if (t->state == TOWER_ATTACH_ACTIVE && !t->texting && kept(t) && kept(t)->texts && t->net->post.boxes &&
-	    t->net->post.boxes[t->who].size) return send_text(t);
+	    nr_box_go(&t->net->post.boxes[t->who])) return send_text(t);
 	if (t->state != TOWER_ATTACH_CLOSING) return t->waiting && t->state < TOWER_ATTACH_CLOSING ? send_packet(t) : 0;
 	size_t pos = start_rrc(t, S3_LTE_RRC_DL_CONNECTION_RELEASE);
 	write_bits(t->tx.sdu + 1, &pos, 1, 1 + 2 + 3 + 2);	/* c1, r8, no optional field, cause other */
@@ -531,7 +531,7 @@ int tower_text(const struct tower_net *net, const char *to, const char *text)
 
 static bool waits(const struct tower_net *net, unsigned who)
 {
-	return net->post.boxes && net->post.boxes[who].size && net->ues[who].here && net->ues[who].texts && net->ues[who].pages < TOWER_PAGES;
+	return net->post.boxes && nr_box_waits(&net->post.boxes[who]) && net->ues[who].here && net->ues[who].texts && net->ues[who].pages < TOWER_PAGES;
 }
 
 bool tower_text_waits(const struct tower_net *net, int but)

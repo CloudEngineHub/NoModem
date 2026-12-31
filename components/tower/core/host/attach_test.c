@@ -852,6 +852,53 @@ static void network_asks(void)
 	check(asked("0761430154", ""), "EMM information: no answer");
 }
 
+/* What the phone answers to a text, by hand; is it called for one while it rests? */
+static void phone_says(const uint8_t *cp, size_t size)
+{
+	uint8_t pdu[S3_LTE_SRB_PDU_BYTES], srb;
+	const int k = s3_lte_srb1_text(&ue.s, cp, size, &srb, pdu, sizeof(pdu));
+	if (k > 0) ue_queue(srb, pdu, (size_t)k);
+	pump(20);
+}
+static bool called(const struct tower_net *net)
+{
+	uint8_t page[TOWER_PAGE_BYTES];
+	bool yes = false;
+	tower_attach_release(&t), pump(5);
+	net->ues[0].pages = 0;
+	for (unsigned f = 0; f < 32; f++) yes |= tower_page(net, &sub, 1, f, page) == 0;
+	return yes;
+}
+
+/* A phone that refuses its text, has no room for it, says nothing at all. */
+static void unwanted(const struct tower_net *net)
+{
+	struct nr_box *const box = net->post.boxes;
+	const unsigned had = told.n;
+	s3_lte_texts = NULL;
+	bool ok = tower_text(net, "99910001", "Refused") == 0 && (pump(20), box->size);
+	phone_says((const uint8_t[]){0x89, 1, 4, 4, net->ues[0].ref, 1, 41}, 7);
+	check(ok && !box->size && !called(net), "a text that the phone refuses (RP-ERROR, cause 41): dropped, not called for it again");
+
+	ok = service(net, "tmp", false) && tower_text(net, "99910001", "Full") == 0 && (pump(20), box->size);
+	close_log();
+	phone_says((const uint8_t[]){0x89, 1, 4, 4, net->ues[0].ref, 1, 22}, 7);
+	ok &= box->size && !called(net) && service(net, "tmp", false) && (pump(20), box->size);
+	close_log();
+	s3_lte_texts = &phone_texts;
+	const uint8_t ref = net->ues[0].ref;
+	phone_says((const uint8_t[]){0x19, 1, 2, 6, 77}, 5);
+	check(ok && told.n == had + 1 && !strcmp(told.text, "Full") && !box->size && net->ues[0].ref == (uint8_t)(ref + 1), "no room for it (22): it waits, no call, nor again by itself; once there is room (RP-SMMA) it comes");
+
+	s3_lte_texts = NULL;
+	unsigned calls = 0;
+	(void)tower_text(net, "99910001", "Silence"), pump(20);
+	for (; calls < 20 && called(net); calls++) (void)service(net, "tmp", false), pump(20), close_log();
+	check(calls == 5 && !box->size && told.n == had + 1, "never a report: it went out five times, then no more calls");
+	(void)service(net, "tmp", false), close_log();
+	s3_lte_texts = &phone_texts;
+}
+
 static void texts(const char *run, const char *back, const struct tower_net *base)
 {
 	static struct tower_ue ues[2];
@@ -930,6 +977,7 @@ static void texts(const char *run, const char *back, const struct tower_net *bas
 	close_log();
 	tower_attach_release(&t), pump(5);
 	check(service(&net, "tmp", false), "and a second time");
+	unwanted(&net);
 	uint8_t leave[sizeof(detach_request)];
 	memcpy(leave, detach_request, sizeof(leave));
 	leave[2] = 0x19;	/* switched off */

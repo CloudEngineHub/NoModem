@@ -303,9 +303,11 @@ static void received(struct device *d, const uint8_t *mac, size_t size)
 {
 	uint8_t random[16];
 	entropy(random, sizeof(random));
-	const bool texting = d->link.texting;
 	event(d, tower_conn_ul(&d->conn, next / 10U, mac, size, random));
-	if (texting && !d->link.texting && !boxes[d->link.who].size) P("text: device %u has it\n", d->link.who);
+	for (unsigned i = 0; i < cards_n; i++) {
+		const char *const news = nr_box_news(&boxes[i]);
+		if (news) P("text: device %u %s\n", i, news);
+	}
 	d->wants |= d->conn.more;
 	if (d->open && d->link.pong == d->number) d->open = false, nb_site_count.pongs++, nb_site_count.round = next - d->pinged;
 }

@@ -56,9 +56,11 @@ static void ip_in(void *context, const uint8_t *ip, size_t size)
 	memcpy(p->ip, ip, p->size = size);
 	*(ip[9] == 1 && ip[20] == 0 ? &p->pings : &p->packets) += 1;
 }
+static bool no_room;
 static bool text_in(void *context, const char *from, const char *text)
 {
 	struct phone *p = context;
+	if (no_room) return false;
 	strcpy(p->from, from), strcpy(p->text, text), p->texts++;
 	return true;
 }
@@ -822,6 +824,13 @@ static void together(void)
 	const unsigned ms = until_online(3, 5000);
 	wait(800), udp(&phones[1], 2), wait(300);
 	check(ms > 20 && ms < 2000 && z->texts == 3 && !strcmp(z->text, "Dinner at 7? @home") && z->packets == 11, "one sleeps, a text and a packet come: paged; it gets the text, and the next packet");
+	no_room = true, (void)nr_core_text(cells, "99910003", "1234", "Later"), wait(500);
+	nr_core_release(subs[2].at), wait(10000);
+	const bool rests = online() == 2 && z->box.full && boxes[2].size && z->texts == 3;
+	no_room = false, udp(&phones[1], 2), (void)until_online(3, 5000), wait(500);
+	const bool still = boxes[2].size && z->texts == 3;
+	(void)nr_ue_send_text(&z->ue, NULL, NULL, 0), wait(500);
+	check(rests && still && z->texts == 4 && !strcmp(z->text, "Later") && !boxes[2].size, "no room for a text: the cell keeps it and does not call for it; it comes once there is room");
 	nr_core_release(subs[2].at), z->deaf = true, wait(300);
 	(void)nr_core_text(cells, "99910003", "1234", "Nobody there"), wait(60000);
 	check(subs[2].pages == NR_CORE_PAGES && boxes[2].size, "no answer: paged 10 times, then no more; the text waits");
