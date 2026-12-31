@@ -13,13 +13,13 @@ src="$nr/nr_front.c $enb/host/host_stubs.c"
 for f in dft_pruned vecstub sequence cbsegm turbo turbo_ref tc_interl_lte; do src="$src $phy/$f.c"; done
 # shellcheck disable=SC2086
 {
-for f in dect_send dect_hear dect_mac; do cc $cf $inc -Wall -Wextra -c "$here/../$f.c" -o "$o/$f.o"; done
+for f in dect_send dect_hear dect_mac dect_ip; do cc $cf $inc -Wall -Wextra -c "$here/../$f.c" -o "$o/$f.o"; done
 cc $cf $inc -w -shared -Wl,-Bsymbolic -ffunction-sections -Wl,--gc-sections -o "$o/libwire.so" "$here/wire.c" "$o/dect_send.o" "$o/dect_hear.o" "$o/dect_mac.o" $src -lm
 }
 # shellcheck disable=SC2086
 cc $cf $inc -include "$o/esp_random.h" -Wall -Wextra -c "$here/../dect_link.c" -o "$o/dect_link.o"
 # shellcheck disable=SC2086
-cc $cf $inc -w -ffunction-sections -Wl,--gc-sections -Wl,--wrap=dect_find,--wrap=dect_control,--wrap=dect_block,--wrap=dect_send_symbol,--wrap=sdr_phy_worker_start,--wrap=sdr_phy_worker_submit_if_idle,--wrap=sdr_phy_worker_join -o "$o/link_test" "$here/link_test.c" "$o/dect_mac.o" "$o/dect_link.o" "$o/dect_send.o" "$o/dect_hear.o" $src -lm -lpthread
+cc $cf $inc -w -ffunction-sections -Wl,--gc-sections -Wl,--wrap=dect_find,--wrap=dect_control,--wrap=dect_block,--wrap=dect_send_symbol,--wrap=sdr_phy_worker_start,--wrap=sdr_phy_worker_submit_if_idle,--wrap=sdr_phy_worker_join -o "$o/link_test" "$here/link_test.c" "$o/dect_mac.o" "$o/dect_ip.o" "$o/dect_link.o" "$o/dect_send.o" "$o/dect_hear.o" $src -lm -lpthread
 [ $# -eq 0 ] || [ -n "${BUILD_ONLY:-}" ] || "$o/link_test" 20 8 6
 if [ $# -eq 0 ]; then
 	# a crystal that drifts 1 ppm in 20 s; one far off, and a break; reading and building half as slow again
@@ -28,7 +28,19 @@ if [ $# -eq 0 ]; then
 	"$o/link_test" 60 -5 3 18 100 1e9 1 33 10
 	# the fixed side at the end of its range: weak, and the signal twice
 	"$o/link_test" 60 3 3 12 100 1e9 4 0 0 -3.4
-	exit 0
+	# IPv6: 5 and 20 % of the packets spoiled each way; at the end of the range
+	export IP=1
+	"$o/link_test" 40 7 3 20 100 1e9 4 5 5; "$o/link_test" 40 -7 3 20 100 1e9 4 20 20; RELEASE=2 "$o/link_test" 40 3 -3 11 100 1e9 4 0 0 -2
+	# 40 starts, 8 at a time: joined, with an address and packets both ways within 12 s
+	bad=0
+	for i in 0 1 2 3 4; do
+		for j in 1 2 3 4 5 6 7 8; do (SEED=$((8 * i + j)) timeout 120 "$o/link_test" 12 $((5 * i + 2 * j - 18)) 3 $((10 + j)) 100 1e9 4 5 5 > "$o/start$j.txt" || echo "start $((8 * i + j)) of 40: bad") & done
+		wait
+		bad=$((bad + $(cat "$o"/start?.txt | grep -c '^FAIL' || true)))
+	done
+	echo "40 starts, $bad bad"
+	python3 -I "$here/inet6_test.py" || bad=1
+	exit $((bad > 0))
 fi
 D=$1 B=$2 S=$3 SB=$4
 L=$B/lib/src

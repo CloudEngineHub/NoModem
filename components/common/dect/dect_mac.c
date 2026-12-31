@@ -5,7 +5,7 @@
 #include "dect_mac.h"
 
 enum { DATA_HEADER, BEACON_HEADER, UNICAST_HEADER };	/* 6.3.2-2 */
-enum { PADDING, USER_DATA = 3, CLUSTER_BEACON = 9, REQUEST, RESPONSE, RELEASE, ALLOCATION = 18, RACH_RESOURCE, CAPABILITY, SHORT = 64, KEEP_ALIVE = SHORT + 2 };	/* 6.3.4-2, -3 */
+enum { PADDING, USER_DATA = 3, CLUSTER_BEACON = 9, REQUEST, RESPONSE, RELEASE, ROUTE_INFO = 17, ALLOCATION, RACH_RESOURCE, CAPABILITY, SHORT = 64, KEEP_ALIVE = SHORT + 2 };	/* 6.3.4-2, -3 */
 enum { subslots = 2, in_length = 0x40 };
 static const uint16_t periods[] = {1, 5, 10, 50, 100, 150, 200, 400, 800, 1600, 3200};	/* cluster beacon period, frames */
 
@@ -13,10 +13,10 @@ static uint8_t *put32(uint8_t *p, uint32_t v) { return p[0] = (uint8_t)(v >> 24)
 static uint32_t get32(const uint8_t *p) { return (uint32_t)p[0] << 24 | (uint32_t)p[1] << 16 | (uint32_t)p[2] << 8 | p[3]; }
 static uint8_t *put(uint8_t *p, int kind, const uint8_t *ie, int size) { return p[0] = (uint8_t)(in_length | kind), p[1] = (uint8_t)size, memcpy(p + 2, ie, (size_t)size), p + 2 + size; }
 
-/* 6.4.3.5: release 1, one antenna, MCS 4, 16,000 bytes, one process, feedback after 6 subslots, half a frame's delay understood. */
+/* 6.4.3.5: release 1, DLC service types 0 to 3, one antenna, MCS 4, 16,000 bytes, one process, feedback after 6 subslots, half a frame's delay understood. */
 static uint8_t *put_capability(uint8_t *p, bool fixed)
 {
-	const uint8_t c[7] = {1, (uint8_t)(fixed << 2 | 1), 0, 3 << 4 /* 10 dBm */, 5 << 4 /* 0 dB */ | 4, 0, 6 << 4 | 1 << 3};
+	const uint8_t c[7] = {1, (uint8_t)(fixed << 2 | 1), 4 << 2, 3 << 4 /* 10 dBm */, 5 << 4 /* 0 dB */ | 4, 0, 6 << 4 | 1 << 3};
 	return put(p, CAPABILITY, c, sizeof(c));
 }
 
@@ -33,6 +33,7 @@ static int size_of(int kind, const uint8_t *p, int left)
 	case ALLOCATION: return f >> 6 ? 4 + (f >> 6 == 3) * 2 + (f >> 4 & 1) * 2 + (f >> 1 & 7 ? 2 : 0) + (f & 1) + (g >> 7) * 2 + (g >> 6 & 1) : 1;
 	case RACH_RESOURCE: return 5 + (f >> 3 & 3 ? 2 : 0) + (f >> 2 & 1) + (f & 2) + (f & 1) * 2;
 	case CAPABILITY: return 7 + 5 * (f >> 5);
+	case ROUTE_INFO: return 6;
 	default: return -1;
 	}
 }
@@ -51,22 +52,30 @@ static const uint8_t *next(const uint8_t *p, const uint8_t *end, int *kind, int 
 	return *kind % SHORT == PADDING || *size < 0 || *size > end - p ? NULL : p;
 }
 
-static int packet_bytes(int mcs) { return dect_bytes((struct dect_shape){subslots, (uint8_t)mcs}); }
-int dect_mac_room(const struct dect_mac *m) { return packet_bytes(m->now) - 7; }	/* 3 of headers, 2 of the message, 2 of the DLC */
+static int packet_bytes(int length, int mcs) { return dect_bytes((struct dect_shape){(uint8_t)length, (uint8_t)mcs}); }
+/* What our place holds. */
+static int longest(const struct dect_mac *m)
+{
+	const int place = m->fixed ? m->share.down_length : m->share.up_length;
+	return place <= subslots || m->tight ? subslots : place > DECT_LONGEST ? DECT_LONGEST : place;
+}
+int dect_mac_room(const struct dect_mac *m) { return packet_bytes(longest(m), m->now) - 7; }	/* 3 of headers, 2 of the message, 2 of the DLC */
 
 int dect_mac_make(struct dect_mac *m, enum dect_what what, uint8_t control[10], uint8_t *block)
 {
-	const bool piece = what == DECT_DATA && m->waiting && !m->held;	/* the other ones want no feedback: format 001 */
+	const bool piece = what == DECT_DATA && m->waiting && !m->held && !m->brief;	/* the other ones want no feedback: format 001 */
 	/* 5.2.6 of part 5: a segment that does not get through at its MCS is taken back, for shorter ones at a lower MCS. Only after a
 	 * NACK: a receiver that saw none of its packets would take the turned indication for the one before, which it has. */
 	if (piece && m->on_way && m->tries >= 6 && m->refused && m->on_mcs > m->now) m->on_way = false, m->new_out = !m->new_out;
 	const bool again = piece && m->on_way;
-	if (piece && !again) m->on_mcs = m->now, m->tries = 0, m->refused = false;
-	const int type = what == DECT_BEACON ? 1 : 2, mcs = piece ? m->on_mcs : what == DECT_DATA ? m->now : 1, size = packet_bytes(mcs);
+	const int left = m->waiting - m->through, head = m->through ? 4 : 2;	/* part 5, 5.3.3.1: the offset if it is not the first segment */
+	if (piece && !again) m->on_mcs = m->now, m->tries = 0, m->refused = false, m->on_length = (uint8_t)(left + 5 + head > packet_bytes(subslots, m->now) ? longest(m) : subslots);
+	const int type = what == DECT_BEACON ? 1 : 2, mcs = piece ? m->on_mcs : what == DECT_DATA && !m->brief ? m->now : what == DECT_DATA ? 0 : 1, length = piece ? m->on_length : subslots, size = packet_bytes(length, mcs);
 	uint8_t *p = block, ie[8];
+	if (what == DECT_DATA) m->brief = false, m->tight -= m->tight > 0;
 	/* 6.2.1: the length in subslots less 1 */
 	memset(control, 0, 10);
-	control[0] = (uint8_t)((type == 2 && !piece) << 5 | (subslots - 1)), control[1] = (uint8_t)m->network;
+	control[0] = (uint8_t)((type == 2 && !piece) << 5 | (length - 1)), control[1] = (uint8_t)m->network;
 	control[2] = (uint8_t)(m->id >> 8), control[3] = (uint8_t)m->id, control[4] = (uint8_t)(m->power << 4 | mcs);
 	if (type == 2) control[5] = (uint8_t)(m->peer_id >> 8), control[6] = (uint8_t)m->peer_id;
 	if (piece) control[7] = (uint8_t)(m->new_out << 3);	/* version 0, process 0 */
@@ -79,16 +88,17 @@ int dect_mac_make(struct dect_mac *m, enum dect_what what, uint8_t control[10], 
 		*p++ = BEACON_HEADER, p = put32(p, m->network) - 1, p = put32(p, m->device);
 		p = put(p, CLUSTER_BEACON, (uint8_t[]){m->sfn, 0, (uint8_t)(1 << 4 | code) /* network beacon: 100 ms, none is sent */, 0}, 4);
 		/* any MCS and up to 4 subslots; who gets no answer waits longer; valid until the beacon after the next one */
-		p = put(p, RACH_RESOURCE, (uint8_t[]){1 << 3, m->rach.start, m->rach.length, (uint8_t)(4 << 3 | m->rach.cw_min / 8), (uint8_t)(m->rach.half << 7 | (m->rach.window - 1) << 3 | m->rach.cw_max / 256), m->rach.every, (uint8_t)(2 * m->beacon_every)}, 7);
+		p = put(p, RACH_RESOURCE, (uint8_t[]){1 << 3 | 1 << 2 /* from an SFN on */, m->rach.start, m->rach.length, (uint8_t)(4 << 3 | m->rach.cw_min / 8), (uint8_t)(m->rach.half << 7 | (m->rach.window - 1) << 3 | m->rach.cw_max / 256), m->rach.every, (uint8_t)(2 * m->beacon_every), (uint8_t)(m->sfn + m->rach.from)}, 8);
+		if (m->sink) (void)put32(ie, m->sink), ie[4] = 0, ie[5] = m->sequence, p = put(p, ROUTE_INFO, ie, 6);	/* no hop to it */
 	} else if (what == DECT_DATA) {
 		const uint16_t number = again ? m->number : (m->next = (m->next + 1) & 0xfff);
 		*p++ = DATA_HEADER, *p++ = (uint8_t)(number >> 8), *p++ = (uint8_t)number;
 		if (piece) {
-			/* Part 5, 5.3.3.1: all of it, its first, last or another segment; the offset if it is not the first */
-			const int left = m->waiting - m->through, head = m->through ? 4 : 2, room = size - 5 - head;
+			/* All of it, its first, last or another segment. */
+			const int room = size - 5 - head;
 			if (!again) m->part = (uint16_t)(left < room ? left : room);
 			const int si = m->part == left ? m->through ? 2 : 0 : m->through ? 3 : 1;
-			ie[0] = in_length | USER_DATA, ie[1] = (uint8_t)(head + m->part), ie[2] = (uint8_t)(3 << 4 | si << 2 | m->sn_out >> 8), ie[3] = (uint8_t)m->sn_out, ie[4] = (uint8_t)(m->through >> 8), ie[5] = (uint8_t)m->through;
+			ie[0] = in_length | USER_DATA, ie[1] = (uint8_t)(head + m->part), ie[2] = (uint8_t)((m->routed ? 2 : 3) << 4 | si << 2 | m->sn_out >> 8), ie[3] = (uint8_t)m->sn_out, ie[4] = (uint8_t)(m->through >> 8), ie[5] = (uint8_t)m->through;
 			memcpy(p, ie, 2 + (size_t)head), memcpy(p + 2 + head, m->out + m->through, m->part), p += 2 + head + m->part;
 			again ? m->n.again++ : m->n.sent++, m->on_way = true, m->number = number, m->tries += m->tries < 255;
 		} else *p++ = 0xc0 | (KEEP_ALIVE - SHORT);
@@ -99,14 +109,14 @@ int dect_mac_make(struct dect_mac *m, enum dect_what what, uint8_t control[10], 
 		else if (what == DECT_REFUSED) p = put(p, RESPONSE, (uint8_t[]){0, 4 << 4 | 2}, 2);	/* other reason, 10 s */
 		else p = put(p, RELEASE, (uint8_t[]){0}, 1);
 		if (what == DECT_REQUEST || what == DECT_RESPONSE) p = put_capability(p, m->fixed);
-		if (what == DECT_RESPONSE)	/* both ways, again every so many frames, for good */
-			p = put(p, ALLOCATION, (uint8_t[]){3 << 6 | 1 << 1, 0, m->share.down, m->share.down_length, m->share.up, m->share.up_length, m->share.every, 255}, 8);
+		if (what == DECT_RESPONSE)	/* both ways, again every so many frames, for good, from an SFN on */
+			p = put(p, ALLOCATION, (uint8_t[]){3 << 6 | 1 << 1 | 1, 0, m->share.down, m->share.down_length, m->share.up, m->share.up_length, m->share.every, 255, (uint8_t)m->share.sfn}, 9);
 	}
 	/* 6.4.3.8 */
-	const int left = (int)(block + size - p);
-	if (left == 1) *p = 0xc0;
-	else if (left == 2) *p = 0xe0;
-	else if (left > 2) p[0] = in_length, p[1] = (uint8_t)(left - 2);
+	const int rest = (int)(block + size - p);
+	if (rest == 1) *p = 0xc0;
+	else if (rest == 2) *p = 0xe0;
+	else if (rest > 2) p[0] = in_length, p[1] = (uint8_t)(rest - 2);
 	return type;
 }
 
@@ -142,18 +152,24 @@ enum dect_what dect_mac_heard(struct dect_mac *m, int type, const uint8_t *contr
 		const uint32_t network = (get32(p) & 0xffffff00U) | control[1], device = get32(p + 3);
 		if (m->fixed || (m->network && network != m->network) || (m->peer && device != m->peer)) return DECT_NOTHING;
 		bool beacon = false, open = false;
+		uint32_t sink = 0;
+		int from = -1;
 		for (p += 7; (p = next(p, end, &kind, &length)) != NULL; p += length) {
 			if (kind == CLUSTER_BEACON && length >= 4) {
 				m->sfn = p[0], m->beacon_every = periods[(p[2] & 15) < 11 ? p[2] & 15 : 10];
 				m->frame_offset = p[1] & 4 && length > 4 + (p[1] >> 4 & 1) ? p[4 + (p[1] >> 4 & 1)] : 0, beacon = true;
 			}
+			if (kind == ROUTE_INFO && length >= 6) sink = get32(p), m->sequence = p[5];
 			if (kind == RACH_RESOURCE && length >= 5) {
 				const bool again = p[0] >> 3 & 3 && length >= 7;
 				m->rach.start = p[1], m->rach.length = (uint8_t)((p[2] & 127) << (p[2] >> 7)), m->rach.half = p[4] >> 7, m->rach.window = (uint8_t)((p[4] >> 3 & 15) + 1), m->rach.cw_min = (uint16_t)((p[3] & 7) * 8), m->rach.cw_max = (uint16_t)((p[4] & 7) * 256);
 				m->rach.every = again && (p[0] >> 3 & 3) == 1 && p[5] ? p[5] : (uint8_t)(m->beacon_every < 255 ? m->beacon_every : 255), open = true;
+				if (p[0] & 4 && length > 5 + 2 * !!(p[0] >> 3 & 3)) from = p[5 + 2 * !!(p[0] >> 3 & 3)];
 			}
 		}
 		if (!beacon || (!open && !m->linked)) return DECT_NOTHING;
+		m->sink = sink;
+		m->rach.from = from < 0 ? 0 : (uint8_t)(from - m->sfn);
 		if (!m->rach.every) m->rach.every = 1;	/* its message stood before the beacon's */
 		m->network = network, m->peer = device, m->peer_id = (uint16_t)id, m->n.beacons++;
 		return DECT_BEACON;
@@ -163,19 +179,22 @@ enum dect_what dect_mac_heard(struct dect_mac *m, int type, const uint8_t *contr
 		enum dect_what what = DECT_NOTHING;
 		const uint32_t from = get32(p + 6);
 		bool places = false;
+		uint8_t release = 1;
 		for (p += 10; (p = next(p, end, &kind, &length)) != NULL; p += length) {
 			if (kind == REQUEST && m->fixed && (!m->linked || from == m->peer)) what = DECT_REQUEST;
 			if (kind == RESPONSE && !m->fixed && length) what = p[0] >> 7 ? DECT_RESPONSE : DECT_REFUSED;
+			if (kind == CAPABILITY && length) release = p[0] & 31;
 			if (kind == RELEASE && m->linked && from == m->peer) what = DECT_RELEASE;
 			if (kind == ALLOCATION && length >= 8 && p[0] >> 6 == 3 && !(p[0] & 0x10)) {
 				m->share.down = p[2], m->share.down_length = (uint8_t)((p[3] & 127) << (p[3] >> 7)), m->share.up = p[4], m->share.up_length = (uint8_t)((p[5] & 127) << (p[5] >> 7));
-				m->share.every = (p[0] >> 1 & 7) == 1 && p[6] ? p[6] : 1, places = true;
+				m->share.every = (p[0] >> 1 & 7) == 1 && p[6] ? p[6] : 1, m->share.sfn = p[0] & 1 && length > 6 + 2 * !!(p[0] >> 1 & 7) ? p[6 + 2 * !!(p[0] >> 1 & 7)] : -1, places = true;
 			}
 		}
+		if (what == DECT_REQUEST || what == DECT_RESPONSE) m->release = release;
 		if (what == DECT_REQUEST) m->peer = from, m->peer_id = (uint16_t)id;
 		if (what == DECT_RESPONSE && !places) m->share.every = 0;	/* a link by random access alone */
 		if (what == DECT_REQUEST || what == DECT_RESPONSE) m->linked = true, m->on_way = m->held = m->in_known = false, m->answer = 0, m->now = 0;
-		if (m->linked && from != m->partner) m->partner = from, m->waiting = m->through = 0, m->sn_out = 0, m->sn_in = m->in_number = 0xffff;
+		if (m->linked && from != m->partner) m->partner = from, m->waiting = m->through = 0, m->routed = false, m->sn_out = 0, m->sn_in = m->in_number = 0xffff;
 		if (what == DECT_RELEASE) m->linked = false;
 		return what;
 	}
@@ -186,9 +205,9 @@ enum dect_what dect_mac_heard(struct dect_mac *m, int type, const uint8_t *contr
 	}
 	for (p += 2; (p = next(p, end, &kind, &length)) != NULL; p += length) {
 		if (kind < USER_DATA || kind >= USER_DATA + 4 || length < 3 || !m->in) continue;
-		const int dlc = p[0] >> 4, si = dlc == 3 ? p[0] >> 2 & 3 : 0, sn = (p[0] & 3) << 8 | p[1], head = dlc == 1 ? 1 : si > 1 ? 4 : 2;
-		if ((dlc != 1 && dlc != 3) || length <= head) continue;	/* with routing, or control */
-		if (dlc == 3 && sn == m->sn_in) {
+		const int dlc = p[0] >> 4, si = dlc > 1 ? p[0] >> 2 & 3 : 0, sn = (p[0] & 3) << 8 | p[1], head = dlc < 2 ? 1 : si > 1 ? 4 : 2;
+		if (dlc > 3 || length <= head) continue;	/* control */
+		if (dlc > 1 && sn == m->sn_in) {
 			m->n.twice++;
 			continue;
 		}
@@ -202,8 +221,8 @@ enum dect_what dect_mac_heard(struct dect_mac *m, int type, const uint8_t *contr
 			if (si != 2) continue;
 			from = m->in_part, size = m->in_have;
 		}
-		if (dlc == 3) m->sn_in = (uint16_t)sn;
-		m->n.heard++, m->in(m->user, from, size);
+		if (dlc > 1) m->sn_in = (uint16_t)sn;
+		m->n.heard++, m->in(m->user, from, size, !(dlc & 1));	/* 0 and 2: with a routing header */
 	}
 	return DECT_DATA;
 }

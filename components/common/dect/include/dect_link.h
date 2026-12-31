@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: AGPL-3.0-or-later */
-/* DECT NR+: one side of a link on the air, fixed (FT) or portable (PT): who sends when. Packets out are 2 subslots long, packets in 2 to 4.
- * The fixed side's frames go in pairs, for the time reading and building takes: the even one has the beacon (every tenth), a place up, one down and the
- * random access; in the odd one it answers those and builds the next beacon. */
+/* DECT NR+: one side of a link on the air, fixed (FT) or portable (PT): who sends when. Packets out are 2 subslots long, with much data 3, packets in 2 to 4.
+ * The fixed side's frames go in pairs, for the time reading and building takes: the even one has the beacon (every tenth), a place up and one down;
+ * the odd one the random access and its answers. */
 #ifndef DECT_LINK_H_
 #define DECT_LINK_H_
 #include "dect_mac.h"
@@ -27,7 +27,7 @@ struct dect_link {
 	struct dect_send out;
 	struct dect_heard in;
 	int latest;			/* the last sample of it where to look for a beginning */
-	int words[3];			/* waiting in the DAC banks */
+	int words[3], tail;		/* waiting in the DAC banks; what bank 1's packet has in bank 2 */
 	bool piece;			/* bank 1 has user data */
 	float usual, doubt;		/* dB: the other side's SNR over time, and what we take off it */
 	int window, pass;		/* the random access's back-off, in possible starts */
@@ -39,8 +39,9 @@ bool dect_link_portable(struct dect_link *l, int seconds);
 /* The radio (dect_air.c; on the PC the test's). Times in cycles of the calling core. */
 uint64_t dect_air_now(void);
 int dect_air_hear(uint64_t at, int count, const uint32_t **words, uint64_t *first);	/* the first word's time; -ETIME: too late */
-int dect_air_send(int bank, int words, uint64_t at);	/* 0: it went out */
+int dect_air_send(int bank, int words, int tail, uint64_t at);	/* tail: words in the next bank, DECT_AIR_HOLE later. 0: it went out */
 extern int32_t dect_air_spare_us;	/* the least time that was left before a packet, after the turn; below 0: too late */
+enum { DECT_AIR_HOLE = 14 };		/* words of silence between two banks */
 uint32_t *dect_air_bank(int bank);	/* 1, 2: free at all times but while it is sent; 0 is where captures go */
 void dect_air_wait(uint64_t until);
 /* Tunes; the core that calls the others. gain: the receiver's, step: 0 to 17. 0, or what the driver says. */

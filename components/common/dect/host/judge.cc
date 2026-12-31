@@ -34,6 +34,7 @@
 #include "dectnrp/sections_part4/mac_messages_and_ie/random_access_resource_ie.hpp"
 #include "dectnrp/sections_part4/mac_messages_and_ie/rd_capability_ie.hpp"
 #include "dectnrp/sections_part4/mac_messages_and_ie/resource_allocation_ie.hpp"
+#include "dectnrp/sections_part4/mac_messages_and_ie/route_info_ie.hpp"
 #include "dectnrp/sections_part4/mac_messages_and_ie/user_plane_data.hpp"
 #undef protected
 #undef private
@@ -176,13 +177,14 @@ static int mac() {
 			if (kind == 11 && what == 3) seen |= 8, CHECK(m[0] == 0x9c);	// accepted, all flows (7): its class does not take that
 			else if (association_response_message_t q; kind == 11) CHECK(q.unpack(m)), fits(q), seen |= 8, CHECK(bool(q.reject_info) == (what == 4));
 			if (association_release_message_t q; kind == 12) CHECK(q.unpack(m)), fits(q), seen |= 128;
-			if (resource_allocation_ie_t a; kind == 18) a.set_mu(1), CHECK(a.unpack(m)), fits(a), seen |= 32, CHECK(a.allocation_dl && a.allocation_dl->start_subslot == 28 && a.allocation_dl->length == 2 && a.allocation_ul && a.allocation_ul->start_subslot == 32 && a.repeat_info && a.repeat_info->repetition == 2 && a.repeat_info->validity == 255 && !a.short_rd_id);
-			if (random_access_resource_ie_t r; kind == 19) r.set_mu(1), CHECK(r.unpack(m)), fits(r), seen |= 2, CHECK(r.allocation.start_subslot == 4 && r.allocation.length == 6 && r.max_rach_length == 4 && r.repeat_info && r.repeat_info->repetition == 2 && r.repeat_info->validity == 20 && r.response_window_length == 15 && r.cw_min == random_access_resource_ie_t::cw_min_t::_8 && r.cw_max == random_access_resource_ie_t::cw_max_t::_256), CHECK(r.dect_delay == random_access_resource_ie_t::dect_delay_t::response_window_starts_after_half_frame);
+			if (resource_allocation_ie_t a; kind == 18) a.set_mu(1), CHECK(a.unpack(m)), fits(a), seen |= 32, CHECK(a.allocation_dl && a.allocation_dl->start_subslot == 28 && a.allocation_dl->length == 2 && a.allocation_ul && a.allocation_ul->start_subslot == 32 && a.repeat_info && a.repeat_info->repetition == 2 && a.repeat_info->validity == 255 && a.sfn_offset == 78 && !a.short_rd_id);
+			if (random_access_resource_ie_t r; kind == 19) r.set_mu(1), CHECK(r.unpack(m)), fits(r), seen |= 2, CHECK(r.allocation.start_subslot == 4 && r.allocation.length == 6 && r.max_rach_length == 4 && r.repeat_info && r.repeat_info->repetition == 2 && r.repeat_info->validity == 20 && r.response_window_length == 15 && r.sfn_offset == 78 && r.cw_min == random_access_resource_ie_t::cw_min_t::_8 && r.cw_max == random_access_resource_ie_t::cw_max_t::_256), CHECK(r.dect_delay == random_access_resource_ie_t::dect_delay_t::response_window_starts_after_half_frame);
 			if (kind == 20) block[i + 2 + 3] -= 1 << 4;	// it knows no power class IV yet: make it III
 			if (rd_capability_ie_t c; kind == 20) CHECK(c.unpack(m)), fits(c), seen |= 16, CHECK(c.release == rd_capability_ie_t::release_t::release_1 && c.supports_scheduled_data_transfer_service && c.operating_modes == (what == 3 ? rd_capability_ie_t::operating_mode_t::ft_operation : rd_capability_ie_t::operating_mode_t::pt_operation));
+			if (route_info_ie_t t; kind == 17) CHECK(t.unpack(m)), fits(t), seen |= 256, CHECK(t.sink_address == 0x11223344 && t.route_cost == 0 && t.application_sequence_number == 9);
 			if (kind == 3) seen |= 64, CHECK(block[i + 1] == 13 && m[0] == 0x32 && m[1] == 0x34 && !memcmp(m + 2, "hello there", 11));
 		}
-		static const int due[] = {0, 3, 4 | 16, 8 | 16 | 32, 8, 64, 128};
+		static const int due[] = {0, 3 | 256, 4 | 16, 8 | 16 | 32, 8, 64, 128};
 		printf("our %s: messages %d of %d\n", names[what], seen, due[what]);
 		CHECK(seen == due[what]);
 	}

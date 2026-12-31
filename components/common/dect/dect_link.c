@@ -12,12 +12,13 @@
 #define P sdr_console_printf
 enum {
 	subslot = 50000, frame_subslots = 48, us = 240, second = 100 /* frames */,
-	ours = 2,		/* the length of what we send */
+	ours = 2,		/* the length of what we send, but data */
 	place = 20000,		/* 5.3.1: a random access begins at a multiple of STF and GI */
 	capture = 16380, around = 45 /* us before and behind a packet */, turn = 150 /* us to turn and arm; measured: 36 to 39 for the turn */,
-	/* The fixed side's places in an even frame. Measured on the chip: 3.1 to 3.8 ms to read a packet, 2 to 2.5 to build one. So what one side
-	 * sends is answered in the other's next packet, and both know what to repeat before they build the next one. */
-	up_at = 3, down_at = 41, access_at = 44, access_length = 4, pair = 2, beacon_every = 10,
+	/* The fixed side's places: up and down in an even frame, the random access in the odd one. Measured on the chip: 3 to 5 ms to read a packet,
+	 * 1 to 3 to build one. So what one side sends is answered in the other's next packet, and both know what to repeat before they build the
+	 * next one. */
+	up_at = 3, down_at = 45, access_at = 8, access_length = 5, pair = 2, beacon_every = 10,
 	answer_after = 24 + 7,		/* from a request's start, in subslots */
 	off_most = 500,			/* Hz: a longer drift from the other's carrier sets our LO anew */
 	lost_after = 2 * second,
@@ -35,8 +36,8 @@ struct half { struct dect_link *l; int first, symbols, bank; };
 static void half(void *arg)
 {
 	const struct half *const h = arg;
-	uint32_t *const banks[3] = {dect_air_bank(h->bank)};
-	for (int s = h->first; s < h->symbols; s += 2) dect_send_symbol(&h->l->out, s, banks, 0, h->l->room + h->first * DECT_ROOM);
+	uint32_t *const banks[3] = {dect_air_bank(h->bank), dect_air_bank(2)};	/* data goes on in bank 2 */
+	for (int s = h->first; s < h->symbols; s += 2) dect_send_symbol(&h->l->out, s, banks, DECT_AIR_HOLE, h->l->room + h->first * DECT_ROOM);
 }
 /* The packet of a kind into a bank. */
 static void build(struct dect_link *l, enum dect_what what, int bank)
@@ -49,16 +50,19 @@ static void build(struct dect_link *l, enum dect_what what, int bank)
 	const bool both = sdr_phy_worker_start() == 0 && sdr_phy_worker_submit_if_idle(half, &there);
 	half(&here);
 	both ? sdr_phy_worker_join() : half(&there);
-	l->words[bank] = dect_send_words(n, 0, 0);
+	l->words[bank] = dect_send_words(n, 0, DECT_AIR_HOLE), l->tail = dect_send_words(n, 1, DECT_AIR_HOLE);
 }
 static bool fire(struct dect_link *l, int bank, uint64_t when)
 {
 	const int words = l->words[bank];
 	l->words[bank] = 0;
 	if (!l->mac.fixed) when -= (uint64_t)(way_us * us);
-	const bool good = words && dect_air_send(bank, words, when) == 0;
+	const bool good = words && dect_air_send(bank, words, bank == 1 ? l->tail : 0, when) == 0;
 	l->n.sent += good, l->n.late += words && !good;
 	if (good && bank == 1 && l->piece) l->mac.held = true;
+	/* No time to read and build all this: shorter ones for a while, and next something that only asks the other side for less. What was never sent is
+	 * cut anew. */
+	if (words && !good && bank == 1 && l->piece) l->mac.brief = true, l->mac.tight = 50, l->doubt += 1.5f, l->mac.on_way &= l->mac.tries > 1;
 	return good;
 }
 
@@ -112,8 +116,8 @@ void dect_link_fixed(struct dect_link *l)
 	uint32_t heard = 0, idle = 0;
 	uint64_t first, begins;
 	m->fixed = true, m->linked = false, m->beacon_every = beacon_every;
-	m->rach.start = access_at, m->rach.length = access_length, m->rach.every = pair, m->rach.half = true, m->rach.window = 16, m->rach.cw_min = 8, m->rach.cw_max = 256;
-	m->share.down = down_at, m->share.up = up_at, m->share.down_length = m->share.up_length = ours, m->share.every = pair;
+	m->rach.start = access_at, m->rach.length = access_length, m->rach.every = pair, m->rach.from = 1, m->rach.half = true, m->rach.window = 16, m->rach.cw_min = 8, m->rach.cw_max = 256;
+	m->share.down = down_at, m->share.up = up_at, m->share.down_length = m->share.up_length = DECT_LONGEST, m->share.every = pair;
 	l->slip = l->ppb, l->base = 0, l->t0 = dect_air_now() + 20000 * us;
 	build(l, DECT_BEACON, 2);
 	for (l->frame = 0; !l->stop; l->frame += pair) {
@@ -121,7 +125,7 @@ void dect_link_fixed(struct dect_link *l)
 		if (l->words[2]) m->n.beacons += fire(l, 2, at(l, f, 0));
 		if (m->linked) {
 			const uint64_t due = at(l, f, m->share.up);
-			const bool there = hear(l, due, ours, 0, &first);
+			const bool there = hear(l, due, m->share.up_length, 0, &first);
 			m->held = false;	/* its answer would be in here */
 			const enum dect_what what = there ? read(l, first, &begins, 1) : DECT_NOTHING;
 			if (what == DECT_DATA) heard = f, l->hz = l->in.hz, l->late_us = (float)(int64_t)(begins - due) / us;
@@ -132,9 +136,16 @@ void dect_link_fixed(struct dect_link *l)
 			build(l, DECT_DATA, 1);
 			(void)fire(l, 1, at(l, f, m->share.down));
 		}
+		/* The beacon, or our crystal: then nobody is heard this once. The time stays. */
+		if ((f + pair) % beacon_every == 0) m->sfn = (uint8_t)(f + pair), build(l, DECT_BEACON, 2);
+		else if (labs((long)(l->wanted - l->ppb)) >= 100 && dect_air_tune(l->wanted, &l->residual_hz) == 0) {
+			l->t0 = at(l, f, 0), l->base = f, l->slip = l->ppb = l->wanted, l->n.tunes++;
+			continue;
+		}
 		/* The capture is a little shorter than the random access: its first and last places in turns. */
-		const uint64_t opens = at(l, f, access_at) + (f / pair % 2 ? access_length * subslot + 2 * around * us - capture * 15 : 0);
+		const uint64_t opens = at(l, f + 1, access_at) + (f / pair % 2 ? access_length * subslot + 2 * around * us - capture * 15 : 0);
 		if (hear(l, opens, ours, (access_length - ours) * subslot / us, &first) && read(l, first, &begins, 2) == DECT_REQUEST) {
+			m->share.sfn = (uint8_t)(f + pair);
 			build(l, DECT_RESPONSE, 1);
 			uint64_t when = begins + answer_after * subslot;
 			while (when < dect_air_now() + 2 * turn * us) when += subslot;
@@ -142,9 +153,6 @@ void dect_link_fixed(struct dect_link *l)
 			l->n.links++, heard = f;
 			P("dect: %08lx joins, %.1f dB, answer %s %lu subslots behind the request\n", (unsigned long)m->peer, (double)l->snr, sent ? "sent" : "TOO LATE", (unsigned long)((when - begins) / subslot));
 		}
-		if ((f + pair) % beacon_every == 0) m->sfn = (uint8_t)(f + pair), build(l, DECT_BEACON, 2);
-		else if (labs((long)(l->wanted - l->ppb)) >= 100 && dect_air_tune(l->wanted, &l->residual_hz) == 0)	/* the time stays */
-			l->t0 = at(l, f, 0), l->base = f, l->slip = l->ppb = l->wanted, l->n.tunes++;
 	}
 }
 
@@ -204,11 +212,11 @@ static void back_off(struct dect_link *l, bool unanswered)
 }
 
 /* What goes by random access in frame f, if it is our turn there, and an answer if there is one. */
-static enum dect_what ask(struct dect_link *l, uint32_t f, enum dect_what what)
+static enum dect_what ask(struct dect_link *l, uint32_t f, enum dect_what what, uint64_t *begins)
 {
 	const struct dect_mac *const m = &l->mac;
 	const int room = (m->rach.length - ours) * subslot / place + 1;
-	uint64_t first, begins;
+	uint64_t first;
 	if (l->pass >= room) return l->pass -= room > 0 ? room : 0, DECT_NOTHING;
 	const uint64_t when = at(l, f, m->rach.start) + (uint64_t)l->pass * place;
 	build(l, what, 1);
@@ -223,7 +231,7 @@ static enum dect_what ask(struct dect_link *l, uint32_t f, enum dect_what what)
 	while (got == DECT_NOTHING && opens < end && hear(l, opens, ours, 1000, &first)) {
 		bool loud = false;
 		for (int k = 0; k < 8; k++) loud |= loudness(l->in.words + k * 2040, 2040, 15) > 1.17f * l->quiet;
-		if (loud) got = read(l, first, &begins, 2);
+		if (loud) got = read(l, first, begins, 2);
 		opens = dect_air_now() + (around + 60) * us;
 	}
 	back_off(l, got == DECT_NOTHING);
@@ -252,10 +260,10 @@ bool dect_link_portable(struct dect_link *l, int seconds)
 		while (at(l, l->frame, 0) < dect_air_now() + 2 * turn * us) l->frame++;	/* what was missed is missed */
 		const uint32_t f = l->frame;
 		if (l->stop) {
-			if (m->linked) (void)ask(l, f + m->rach.every - (f - beacon) % m->rach.every, DECT_RELEASE);
+			if (m->linked) (void)ask(l, f + m->rach.every - (f - beacon - m->rach.from) % m->rach.every, DECT_RELEASE, &begins);
 			return true;
 		}
-		const bool shared = m->linked && m->share.every && (f - shares) % m->share.every == 0, early = m->share.up < m->share.down;
+		const bool shared = m->linked && m->share.every && (int32_t)(f - shares) >= 0 && (f - shares) % m->share.every == 0, early = m->share.up < m->share.down;
 		if ((f - beacon) % m->beacon_every == 0) {
 			const uint64_t due = at(l, f, m->frame_offset);
 			const bool there = hear(l, due, length, 0, &first);
@@ -278,9 +286,10 @@ bool dect_link_portable(struct dect_link *l, int seconds)
 			if (f - heard > lost_after) m->linked = false, l->n.drops++, P("dect: nothing more from %08lx\n", (unsigned long)m->peer);
 			if (l->poll) l->poll(l);
 			if (!retune(l, off_most) && wants(l, &idle)) build(l, DECT_DATA, 1);	/* no time for both: the other side repeats */
-		} else if (f != beacon && (f - beacon) % m->rach.every == 0 && (!m->linked || (!m->share.every && m->waiting))) {
-			const enum dect_what what = ask(l, f, m->linked ? DECT_DATA : DECT_REQUEST);
-			if (what == DECT_RESPONSE) shares = heard = l->frame, l->n.links++, P("dect: linked after %lu requests, places %u down and %u up every %u frames\n", (unsigned long)l->n.tries, m->share.down, m->share.up, m->share.every);
+		} else if (f != beacon && (int32_t)(f - beacon - m->rach.from) >= 0 && (f - beacon - m->rach.from) % m->rach.every == 0 && (!m->linked || (!m->share.every && m->waiting))) {
+			const enum dect_what what = ask(l, f, m->linked ? DECT_DATA : DECT_REQUEST, &begins);
+			if (what == DECT_RESPONSE)	/* the frame named, or that of the answer */
+				shares = f + (m->share.sfn >= 0 ? (uint8_t)(m->share.sfn - f) : (uint32_t)((begins - at(l, f, 0)) / (frame_subslots * subslot))), heard = f, l->n.links++, P("dect: linked after %lu requests, places %u down and %u up every %u frames\n", (unsigned long)l->n.tries, m->share.down, m->share.up, m->share.every);
 			if (what == DECT_REFUSED) return P("dect: refused\n"), true;
 			if (l->poll) l->poll(l);
 		} else dect_air_wait(at(l, f + 1, 0) - 4 * turn * us);	/* well before the limit above: it wakes a little late */

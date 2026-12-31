@@ -13,7 +13,7 @@
 enum { hole = 14, bank_words = 16380 };
 static const double rate = 3.456e6, tau = 6.283185307179586;
 static uint8_t work[DECT_WORK] __attribute__((aligned(16)));
-static int16_t room[DECT_ROOM] __attribute__((aligned(16)));
+static int16_t room[2 * DECT_ROOM] __attribute__((aligned(16)));
 
 static float gauss(void) { return sqrtf(-2 * logf(((float)rand() + 1) / ((float)RAND_MAX + 1))) * cosf(6.2831853f * (float)rand() / (float)RAND_MAX); }
 /* A low-pass of half width `half` input samples, cut at `cut` of their rate. */
@@ -103,7 +103,7 @@ OUT struct wire_heard wire_hear(const struct wire *w, const float *iq, int n, ui
 static struct dect_mac mac_of(bool fixed)
 {
 	struct dect_mac m = {.fixed = fixed, .network = 0x12345678, .device = fixed ? 0x11223344 : 0x55667788, .id = fixed ? 0x1234 : 0x5678, .peer = fixed ? 0x55667788 : 0x11223344, .peer_id = fixed ? 0x5678 : 0x1234, .power = 10, .mcs = 1, .now = 1,
-			     .linked = true, .sfn = 77, .beacon_every = 10, .rach = {.start = 4, .length = 6, .every = 2, .window = 16, .half = true, .cw_min = 8, .cw_max = 256}, .new_out = true, .answer = 2, .cqi = 3, .sn_out = 0x234, .share = {28, 2, 32, 2, 2}, .waiting = 11};
+			     .linked = true, .sfn = 77, .beacon_every = 10, .rach = {.start = 4, .length = 6, .every = 2, .from = 1, .window = 16, .half = true, .cw_min = 8, .cw_max = 256}, .new_out = true, .answer = 2, .cqi = 3, .sn_out = 0x234, .share = {28, 2, 32, 2, 2, 78}, .waiting = 11, .sink = 0x11223344, .sequence = 9};
 	memcpy(m.out, "hello there", 11);
 	return m;
 }
@@ -120,11 +120,11 @@ OUT bool wire_mac_answered(const uint8_t *control)
 	return !m.waiting;
 }
 static uint8_t text[128];
-static void take(void *user, const uint8_t *data, int size) { memcpy(user, data, (size_t)size); }
+static void take(void *user, const uint8_t *data, int size, bool routed) { (void)routed, memcpy(user, data, (size_t)size); }
 OUT int wire_mac_heard(bool fixed, int type, const uint8_t *control, const uint8_t *block, int size, int v[12], char *said)
 {
 	struct dect_mac m = mac_of(fixed);
-	m.rach.start = m.rach.length = m.rach.every = m.share.down = m.share.up = m.share.every = 0, m.in = take, m.user = text;
+	m.rach.start = m.rach.length = m.rach.every = m.rach.from = m.share.down = m.share.up = m.share.every = 0, m.in = take, m.user = text;
 	memset(text, 0, sizeof(text));
 	const int what = dect_mac_heard(&m, type, control, block, size);
 	const int all[12] = {m.sfn, m.beacon_every, m.rach.start, m.rach.length, m.rach.every, m.rach.window, m.rach.half, m.share.down, m.share.down_length, m.share.up, m.share.up_length, m.share.every};

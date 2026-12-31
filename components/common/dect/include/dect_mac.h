@@ -10,7 +10,7 @@
 
 #include "dect_phy.h"
 
-enum { DECT_PIECE = 256 };
+enum { DECT_PIECE = 1296, DECT_LONGEST = 3 };	/* bytes: an IPv6 packet of 1,280 with its headers; subslots of a packet with data: what two DAC banks hold */
 enum dect_what { DECT_NOTHING, DECT_BEACON, DECT_REQUEST, DECT_RESPONSE, DECT_REFUSED, DECT_DATA, DECT_RELEASE };
 struct dect_mac {
 	bool fixed;
@@ -22,17 +22,22 @@ struct dect_mac {
 	uint32_t peer;
 	uint16_t peer_id;
 	uint8_t sfn, frame_offset;
+	uint32_t sink;			/* whose configuration data there are, 0: none (Route Info IE, 6.4.3.2), and their version */
+	uint8_t sequence, release;	/* release: the other side's, by its capability */
 	uint16_t beacon_every;
-	struct { uint8_t start, length, every, window; bool half; uint16_t cw_min, cw_max; } rach;	/* half: the answer's window begins half a frame after the request, else 3 subslots behind it */
-	struct { uint8_t down, down_length, up, up_length, every; } share;	/* the scheduled places */
+	struct { uint8_t start, length, every, from, window; bool half; uint16_t cw_min, cw_max; } rach;	/* half: the answer's window begins half a frame after the request, else 3 subslots behind it */
+	struct { uint8_t down, down_length, up, up_length, every; int16_t sfn; } share;	/* the scheduled places, from frame sfn on; -1: from the answer's */
 	/* User data: one piece waits until it is confirmed (then waiting is 0 again); what comes goes to in(). */
 	uint8_t out[DECT_PIECE];
 	uint16_t waiting;
-	void (*in)(void *user, const uint8_t *data, int size);
+	bool routed;			/* it begins with a routing header (part 5, 5.3.4) */
+	void (*in)(void *user, const uint8_t *data, int size, bool routed);
 	void *user;
 	uint16_t through, part;		/* bytes of it confirmed, and in the segment on its way */
+	bool brief;			/* the next packet: without data, quick to build; what the other side must know goes along */
+	uint8_t tight;			/* so many packets more no longer than 2 subslots: there was no time */
 	bool on_way, held;		/* the segment has been in a packet; that one is out and could not be answered yet: dect_link.c sets and clears it */
-	uint8_t tries, on_mcs, now;	/* the segment's packets and MCS; the MCS for the next one */
+	uint8_t tries, on_mcs, on_length, now;	/* the segment's packets, MCS and subslots; the MCS for the next one */
 	bool refused;			/* a NACK came for it: its control field was seen */
 	bool new_out, new_in, in_known, in_done;	/* the new data indications; the block of the last one was read */
 	uint8_t answer, cqi;		/* to give: 1 ACK, 2 NACK; what we can read, coded */
@@ -43,9 +48,9 @@ struct dect_mac {
 	/* Segments sent, repeated; pieces confirmed, heard; packets heard twice, not read; beacons: heard (PT), sent (FT). */
 	struct { uint32_t sent, again, done, heard, twice, unread, beacons; } n;
 };
-/* The most user data that goes in one packet of 2 subslots as the link is now; a longer piece goes in segments. */
+/* The most user data that goes in one packet as the link is now; a longer piece goes in segments. */
 int dect_mac_room(const struct dect_mac *m);
-/* A packet of 2 subslots: control field and block; returns the control field's type. */
+/* A packet of 2 subslots, or up to DECT_LONGEST with data: control field and block; returns the control field's type. */
 int dect_mac_make(struct dect_mac *m, enum dect_what what, uint8_t control[10], uint8_t *block);
 /* A control field of type 2, before its block: takes the other side's answer; good: the block could be read. */
 void dect_mac_answer(struct dect_mac *m, const uint8_t *control, bool good);
