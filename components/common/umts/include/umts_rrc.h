@@ -36,7 +36,7 @@ struct umts_rrc {
 	uint8_t kind, transaction;
 	bool speech;			/* bearer setup: the three bearers of a call (dch.h), to the dedicated channel */
 	bool fast;			/* bearer setup: the packets' bearer on a dedicated channel */
-	bool big;			/* bearer setup: the second block size of SIB5 on the RACH, 360 bits */
+	uint8_t big;			/* bearer setup: which block size of SIB5 on the RACH: 0, 1, 2: 168, 360, 488 bits */
 	bool deaf;			/* read, bearer setup: one with which a commercial phone drops all packets down: see bearer_setup() */
 	uint8_t cause;			/* establishment, cell update, release, reject, failure */
 	uint8_t domain, state, wait_s, rab;	/* rab: the data bearer's NSAPI */

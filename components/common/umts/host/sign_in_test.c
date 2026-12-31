@@ -26,7 +26,8 @@ static bool deaf[cards];
 static unsigned pings, answers, loss, commands, changes_failed, up_blocks, down_blocks;
 static uint32_t now;
 static FILE *trace;
-static bool ciphered, big;			/* big: data in blocks of 360 bits */
+static bool ciphered;
+static uint8_t big;			/* 1, 2: data in blocks of 360, 488 bits */
 
 /* Between the link and umts_sec.c: which keys were used, and how often. */
 static uint8_t used[64][16];
@@ -699,10 +700,9 @@ int main(void)
 		noise();
 	}
 	ciphers();
-	big = true;
-	for (int k = 0; k < 2; k++) {
-		ciphered = k;
-		printf("%s\n", k ? "  -- 360 bits, UEA1" : "  -- data in blocks of 360 bits");
+	for (int k = 0; k < 4; k++) {
+		ciphered = k & 1, big = (uint8_t)(1 + k / 2);
+		printf("  -- data in blocks of %u bits%s\n", 8 * umts_size(big), ciphered ? ", UEA1" : "");
 		good(), long_ones(), trouble(), noise();
 	}
 	if (trace) fclose(trace);

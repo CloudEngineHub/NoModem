@@ -18,7 +18,7 @@ enum { pdu_status, pdu_reset, pdu_reset_ack };
 _Static_assert(UMTS_BODY >= (int)UMTS_PDU, "a block's place");
 
 static bool am(unsigned rb) { return rb >= 2; }
-static unsigned pdu_size(const struct umts_link *l, unsigned rb) { return rb != UMTS_RB_DATA ? am_size : l->fast ? l->net ? DCH_DOWN : DCH_UP : l->big ? UMTS_PDU : am_size; }
+static unsigned pdu_size(const struct umts_link *l, unsigned rb) { return rb != UMTS_RB_DATA ? am_size : l->fast ? l->net ? DCH_DOWN : DCH_UP : umts_size(l->big) - UMTS_MAC_HEAD; }
 static unsigned window(const struct umts_link *l, unsigned rb, bool down) { return rb == UMTS_RB_DATA && l->fast && down ? UMTS_FAST_WINDOW : UMTS_WINDOW; }
 static unsigned mask(unsigned rb) { return am(rb) ? 4095 : 127; }
 static unsigned ahead(unsigned rb, unsigned sn, unsigned of) { return (sn - of) & mask(rb); }
@@ -89,7 +89,7 @@ static void put_block(const struct umts_link *l, unsigned rb, const uint8_t *pdu
 		write_bits(block, &at, rb - 1, 4);
 	}
 	memcpy(block + at / 8, pdu, size);
-	block[UMTS_BIG] = at / 8 + size > UMTS_SMALL ? UMTS_BIG : UMTS_SMALL;
+	block[UMTS_BIG] = (uint8_t)(at / 8 + size > UMTS_SMALL ? at / 8 + size : UMTS_SMALL);
 }
 
 /* RLC, sending. Every message begins a block of its own, and blocks are built at once: a repeat is the same bytes. */

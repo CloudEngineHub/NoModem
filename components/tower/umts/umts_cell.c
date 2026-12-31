@@ -116,7 +116,7 @@ static void calls(uint32_t now)
 #define HAS(c) ((c).call || (c).speech || (c).link.fast)
 	unsigned taken = 0;
 #ifdef TOWER_HOST
-	tower_host_uplink = dd.on && packets() ? 100U * DCH_UP : (UMTS_TURNS ? 10U : 16U) * (cores->big ? 40U : 16U);	/* on the RACH: messages a second (turns.h; a phone's own limit) */
+	tower_host_uplink = dd.on && packets() ? 100U * DCH_UP : (UMTS_TURNS ? 10U : 16U) * (umts_size(cores->big) - 5U);	/* on the RACH: messages a second (turns.h; a phone's own limit) */
 #endif
 	for (int i = 0; i < phones; i++) taken += HAS(cores[i]);
 	for (int i = 0; i < phones; i++) {
@@ -212,7 +212,7 @@ void umts_cell_frame(uint32_t f, uint32_t now)
 	}
 	const unsigned size = data ? umts_block_size(data) : 0;
 	if (!UMTS_TURNS && dd.on) dedicated(f, now, cell->dpch[f % 4U]);
-	if (paged && size == UMTS_BIG) page.frame += 128, paged = false;			/* both do not fit: at the phone's next occasion */
+	if (paged && size > UMTS_SMALL) page.frame += 128, paged = false;			/* both do not fit: at the phone's next occasion */
 	wcdma_bch_block(f & 4094U, bch);
 	wcdma_frame_code(&cell->ring[f % WCDMA_RING], f, bch, paged ? page.block : NULL, data, 8 * (int)size, paged ? page.pi : 0, dd.on ? dd.plan.c : NULL);
 	if (paged) page.on = false, umts_cell_count.pch++, said("page", page.block, 30);
@@ -267,7 +267,7 @@ bool umts_cell_line(char *p, uint32_t now)
 	if (!p[0] || !strchr("ruvd", p[0])) return false;
 	if (!star || strtoul(star + 1, NULL, 16) != umts_line_sum(p, (size_t)(star - p))) return umts_cell_count.bad++, true;
 	*star = 0;
-	const unsigned n = strlen(arg) == 2 * UMTS_BIG ? UMTS_BIG : UMTS_SMALL;
+	const unsigned size = (unsigned)strlen(arg) / 2, n = size == UMTS_MID || size == UMTS_BIG ? size : UMTS_SMALL;
 	if (p[0] == 'r' && unhex(arg, b, n)) umts_cell_up(b, n, now);
 	if (p[0] == 'r' || !dd.on) return true;
 	if (!dd.there) P("%s: phone %d is heard on its channel after %lu ms\n", packets() ? "data" : "3g", dd.who, (unsigned long)(now - dd.heard));

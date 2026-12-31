@@ -10,8 +10,8 @@ import collections, heapq, os, pathlib, pty, random, select, socket, struct, sub
 
 HERE, PHONE, MTU, SEG, STEPS = pathlib.Path(__file__).resolve().parent, bytes([10, 45, 0, 2]), 576, 536, (1700, 4200, 400, 3000)
 CASES = {       # blocks a second up and down (inet_sim.py has the fast cell), bytes in a block, the cell's word, apps; limits: the pings' median, good pages
-    '3G, one board: 5 apps': (9.9, 24.5, 40, 400, 5, 9, 0),
-    '3G, one board: 12 apps': (9.9, 24.5, 40, 400, 12, 13, 0),
+    '3G, one board: 5 apps': (9.9, 24.5, 56, 560, 5, 5, 2),
+    '3G, one board: 12 apps': (9.9, 24.5, 56, 560, 12, 8, 0),
     '4G: 8 apps': (100, 150, 40, 4000, 8, .5, 3),
     '4G: 80 apps': (100, 150, 40, 4000, 80, 2, 2)}
 

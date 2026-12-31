@@ -31,7 +31,7 @@ static const uint8_t sib_rep[NSIB] = {4, 16, 16, 16, 16, 16};  /* repetition in 
  * comes 2, 3, 10 and 11, so to the phone that sends it: type 7 only. */
 static const uint8_t sib_pos[NSIB] = {0, 13, 14, 5, 3, 15};
 
-static uint8_t store[128];           /* the packed blocks one after the other, each starting on a byte: 102 used, 112 with the big blocks */
+static uint8_t store[128];           /* the packed blocks one after the other, each starting on a byte: 102 used, 120 with the big blocks */
 static uint8_t sib_at[NSIB];         /* where each starts in store */
 static uint16_t sib_bits[NSIB];      /* its length in bits */
 
@@ -88,17 +88,17 @@ static void sib3(const struct wcdma_sysinfo_cell *c)
 	put(c->barred ? 0 : 0xffdf, 16);  /* access classes 0..15; 10 (emergency calls) is always barred: nobody would answer */
 }
 
-/* TransportFormatSet of a common channel: one block size, `from`..1 blocks, convolutional code 1/2, CRC 16. big: and a second format, one block of 360 bits. */
+/* TransportFormatSet of a common channel: one block size, `from`..1 blocks, convolutional code 1/2, CRC 16. big: and formats of one block of 360, then of 488 bits. */
 static void tfs(unsigned tti, unsigned size, unsigned from, unsigned rm, unsigned list, unsigned big)
 {
 	put(1, 1);                      /* commonTransChTFS */
 	put(tti, 3);                    /* tti10, tti20, .. */
-	put(big, 5);                    /* 1 or 2 CommonDynamicTF-Info */
+	put(big, 5);                    /* 1 to 3 CommonDynamicTF-Info */
 	put(0, 1); put(0, 2); put((size - 48) / 8, 5);   /* fdd, sizeType1: bits = 8 x value + 48 */
 	put(1 - from, 5);               /* numberOfTbSizeList */
 	for (unsigned k = from; k <= 1; k++) put(k, 2);  /* zero, one */
 	put(list, 2);                   /* logicalChannelList: 0 allSizes, 1 configured. A phone ignores the block unless a RACH says 1, a FACH or PCH 0 (8.6.5.1) */
-	if (big) put(0, 1), put(1, 2), put((360 - 312) / 16, 6), put(0, 5), put(1, 2), put(list, 2);   /* fdd, sizeType2: bits = 16 x value + 312; one */
+	for (unsigned k = 0; k < big; k++) put(0, 1), put(1, 2), put(((k ? 488 : 360) - 312) / 16, 6), put(0, 5), put(1, 2), put(list, 2);   /* fdd, sizeType2: bits = 16 x value + 312; one */
 	put(1, 2); put(0, 1);           /* convolutional, half */
 	put(rm - 1, 8);                 /* rateMatchingAttribute */
 	put(3, 3);                      /* crc16 */
@@ -124,13 +124,13 @@ static void sib5(unsigned big)
 	put(15 - 1, 5);                 /* transportChannelIdentity 15 */
 	tfs(1, 168, 1, 150, 1, big);       /* RACH: 20 ms, one block of 168 bits */
 	put(0, 1); put(0, 2); put(0, 3);   /* rach-TFCS: normalTFCI-Signalling, complete, ctfc2Bit */
-	put(big, 10);                   /* 1 combination, or 2: TFCI = the block's size */
+	put(big, 10);                   /* 1 to 3 combinations: TFCI = the block's size */
 	put(1, 1); put(0, 2);           /* powerOffsetInformation present; ctfc 0 */
 	put(1, 1);                      /* powerOffsetPp-m present */
 	put(0, 1); put(0, 1); put(0, 1);   /* signalledGainFactors, no referenceTFC-ID, fdd */
 	put(11, 4); put(15, 4);         /* gainFactorBetaC 11, gainFactorBetaD 15 */
 	put(-1 + 5, 4);                 /* powerOffsetPp-m -1 dB: message against the last preamble */
-	if (big) put(1, 1), put(1, 2), put(1, 1), put(0, 3), put(8, 4), put(15, 4), put(-1 + 5, 4);   /* the same for ctfc 1: twice the bits, so more power for the data part */
+	for (unsigned k = 1; k <= big; k++) put(1, 1), put(k, 2), put(1, 1), put(0, 3), put(9 - k, 4), put(15, 4), put(-1 + 5, 4);   /* the same for ctfc 1, 2: more bits, so more power for the data part */
 	put(0, 1); put(0, 3);           /* prach-Partitioning: fdd, 1 access service class */
 	put(1, 1); put(0, 4); put(0, 4); put(15, 4);   /* ASC 0: the first of the available signatures, all available subchannels */
 	put(0, 21);                     /* ac-To-ASC-MappingTable: 7 x class 0 */
@@ -149,12 +149,12 @@ static void sib5(unsigned big)
 	put(0, 1); put(0, 1);           /* dummy1 mayBeUsed, no STTD */
 	put(4, 3); put(WCDMA_CODE_SCCPCH, 6);   /* sf-AndCodeNumber: sf64 */
 	put(0, 1); put(1, 1); put(1, 1);   /* no pilot symbols, TFCI, flexible positions */
-	put(0, 1); put(0, 2); put(big, 3);   /* tfcs: normalTFCI-Signalling, complete, ctfc2Bit or ctfc4Bit */
-	put(3 + big, 10);               /* 4 combinations: ctfc = paging blocks + 2 x FACH format (none, 168, 360); 360 and paging together do not fit */
-	for (unsigned k = 0; k < 4 + big; k++) put(k, big ? 5 : 3);   /* each: no power offset, ctfc k */
+	put(0, 1); put(0, 2); put(big > 0, 3);   /* tfcs: normalTFCI-Signalling, complete, ctfc2Bit or ctfc4Bit */
+	put(3 + big, 10);               /* 4 combinations: ctfc = paging blocks + 2 x FACH format (none, 168, 360, 488); the long ones and paging together do not fit */
+	for (unsigned k = 0; k < 4 + big; k++) put(k < 4 ? k : 2 * k - 4, big ? 5 : 3);   /* each: no power offset, ctfc */
 	put(1, 3);                      /* fach-PCH-InformationList: 2, paging first (10.3.6.72 note 2) */
 	tfs(0, 240, 0, 230, 0, 0); put(12 - 1, 5); put(0, 1);   /* PCH: 10 ms, 0 or 1 block of 240; channel 12; no CTCH */
-	tfs(0, 168, 0, 220, 0, big); put(13 - 1, 5); put(0, 1);   /* FACH: 10 ms, 0 or 1 block of 168; channel 13; no CTCH */
+	tfs(0, 168, 0, 189, 0, big); put(13 - 1, 5); put(0, 1);   /* FACH: 10 ms, 0 or 1 block of 168; channel 13; no CTCH */
 	put(0, 1); put(WCDMA_CODE_PICH, 8); put(0, 2); put(0, 1);   /* pich-Info: fdd, code, 18 indicators a frame, no STTD */
 }
 

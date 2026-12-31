@@ -327,7 +327,8 @@ static int bearer_setup(struct walk *x, struct umts_rrc *r)
 		if (x->out) (void)f(x, 3, 0), on_dch(x, 0, UMTS_RB_DATA, DCH_DATA + 1), moved(x, DCH_PACKETS);
 		return 0;
 	}
-	r->big = mapping(y, UMTS_RB_DATA, UMTS_RB_DATA, r->big, 0) == 1;
+	r->big = (uint8_t)mapping(y, UMTS_RB_DATA, UMTS_RB_DATA, r->big, 0);
+	if (r->big > 2) r->big = 0;
 	if (!x->out) return 0;
 	(void)f(x, 2, 0);						/* fdd, nothing */
 	return 0;

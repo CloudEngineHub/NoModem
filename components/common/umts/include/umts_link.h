@@ -5,20 +5,22 @@
 #define UMTS_LINK_H_
 #include "umts_rrc.h"
 
-/* A transport block: RACH 20 ms, FACH 10 ms (SIB5), 168 bits; or 360, for bearer 5 alone and only when both ends were told ("big"). Of the RACH's common
- * channel the last 166 bits count. In memory it has always UMTS_BLOCK bytes, the last one is its size in bytes; anything but UMTS_BIG there means UMTS_SMALL. */
-enum { UMTS_SMALL = 21, UMTS_BIG = 45, UMTS_BLOCK };
-static inline unsigned umts_block_size(const uint8_t *block) { return block[UMTS_BIG] == UMTS_BIG ? UMTS_BIG : UMTS_SMALL; }
+/* A transport block: RACH 20 ms, FACH 10 ms (SIB5), 168 bits; or 360 or 488, for bearer 5 alone and only when both ends were told ("big": 1, 2).
+ * 488 is the longest that every phone must take (25.306 5.2: all of a 12 kbps one's values, 640 bits at once; 25.212: one code block). Of the RACH's common
+ * channel the last 166 bits count. In memory it has always UMTS_BLOCK bytes, the last one is its size in bytes; any that cannot be means UMTS_SMALL. */
+enum { UMTS_SMALL = 21, UMTS_MID = 45, UMTS_BIG = 61, UMTS_BLOCK };
+static inline unsigned umts_block_size(const uint8_t *block) { return block[UMTS_BIG] > UMTS_SMALL && block[UMTS_BIG] <= UMTS_BIG ? block[UMTS_BIG] : UMTS_SMALL; }
+static inline unsigned umts_size(unsigned big) { return big == 0 ? UMTS_SMALL : big == 1 ? UMTS_MID : UMTS_BIG; }
 enum { UMTS_MAC_HEAD = 3, UMTS_PDU = UMTS_BIG - UMTS_MAC_HEAD /* the longest RLC block */ };
 enum { UMTS_RBS = 6, UMTS_SRBS = 5 };
 #ifndef UMTS_PDUS
-#define UMTS_PDUS 96			/* RLC blocks (16 bytes of a message) in store for what goes out, for all bearers together, and for all of a cell's phones */
+#define UMTS_PDUS 64			/* RLC blocks (16 bytes of a message) in store for what goes out, for all bearers together, and for all of a cell's phones */
 #endif
 #ifndef UMTS_RX_PDUS
-#define UMTS_RX_PDUS UMTS_PDUS		/* ... for what comes in, from each phone */
+#define UMTS_RX_PDUS (UMTS_PDUS + 16)	/* ... for what comes in, from each phone: the longest message and a window behind it, or the link may stand still */
 #endif
 #ifndef UMTS_BODY
-#define UMTS_BODY 42			/* UMTS_PDU, the longest block in store; 82 where bearer 5 may be on a dedicated channel (dch.h: DCH_DOWN) */
+#define UMTS_BODY 58			/* UMTS_PDU, the longest block in store; 82 where bearer 5 may be on a dedicated channel (dch.h: DCH_DOWN) */
 #endif
 enum { UMTS_SRB_PDUS = 16, UMTS_SDU = 16 * ((UMTS_PDUS < 128 ? UMTS_PDUS : 128) - UMTS_SRB_PDUS) };	/* blocks that packets leave to the signalling; the longest message */
 
@@ -59,7 +61,7 @@ struct umts_link {
 	bool hold;			/* key change under way: nothing but bearer 2 may go out (25.331 8.1.12) */
 	bool failed;			/* the other end does not answer any more */
 	bool data;			/* bearer 5 is there */
-	bool big;			/* its RLC blocks have 336 bits, not 144 */
+	uint8_t big;			/* its blocks: umts_size() */
 	bool fast;			/* it has a dedicated channel for itself, with blocks of DCH_UP and DCH_DOWN bytes (dch.h) and no MAC header: umts_link_data() */
 	uint16_t crnti;
 	uint32_t urnti;

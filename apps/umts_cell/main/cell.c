@@ -3,8 +3,8 @@
  * ear by turns (turns.h): sign-in, texts, slow data. Built as the sending one of two boards it never falls silent, hears by the other
  * board (ear.c) and has calls. It transmits only in a build with UMTS_CELL_ALLOW_TX, only after the start line
  *   s <seconds> <step> <barred> <options> [<IMSI> <K> <OPc>] ...
- * step: transmit power, 0 (weakest) to 8. barred 1: no phone may use it, for a look at the signal. options: 1: data in blocks of 360 bits, too,
- * 2: the cipher UEA1, with two boards also 4: packets on a dedicated channel; or their sum. Up to three cards of one test network (codes 001 and 999), never printed. It ends when the time is over, at a bank that was not sent in time, or at any key that begins none of umts_cell.h's lines. Then the board restarts, silent.
+ * step: transmit power, 0 (weakest) to 8. barred 1: no phone may use it, for a look at the signal. options: 1: data in blocks of 488 bits, too,
+ * 2: the cipher UEA1, with two boards also 4: packets on a dedicated channel, 8: with 1: 360 bits, not 488; or their sum. Up to three cards of one test network (codes 001 and 999), never printed. It ends when the time is over, at a bank that was not sent in time, or at any key that begins none of umts_cell.h's lines. Then the board restarts, silent.
  * Core 1 sends and listens; core 0 codes the frames ahead and has the layers above, the console and the ear's arithmetic. */
 #include <errno.h>
 #include <math.h>
@@ -340,12 +340,12 @@ static void cell_task(void *arg)
 		bool right = true;
 		for (int i = 0; i < 4; i++) { char *end; v[i] = strtol(p, &end, 10), right &= end != p, p = end; }
 		const int cards = umts_cell_cards(p);
-		if (!right || cards < 0 || v[0] < 1 || v[0] > seconds_most || v[1] < 0 || v[1] > step_most || (v[2] | 1) != 1 || (v[3] | (UMTS_TURNS ? 3 : 7)) != (UMTS_TURNS ? 3 : 7)) P("umts_cell: REFUSED: %s. Nothing is sent.\n", cards < 0 ? "a card is malformed, or not of a test network (001, 999), or not of the first one's" : "s <seconds> <step 0..8> <barred 1 or 0> <options 0..7> [<IMSI> <K> <OPc>] ...");
+		if (!right || cards < 0 || v[0] < 1 || v[0] > seconds_most || v[1] < 0 || v[1] > step_most || (v[2] | 1) != 1 || (v[3] | (UMTS_TURNS ? 11 : 15)) != (UMTS_TURNS ? 11 : 15)) P("umts_cell: REFUSED: %s. Nothing is sent.\n", cards < 0 ? "a card is malformed, or not of a test network (001, 999), or not of the first one's" : "s <seconds> <step 0..8> <barred 1 or 0> <options 0..15> [<IMSI> <K> <OPc>] ...");
 		else if (board_xtal_load(&ppb)) P("umts_cell: REFUSED: no crystal correction is stored on this board (cell_scan measures it). Nothing is sent.\n");
 		else if (!may_send) P("umts_cell: REFUSED: transmit not allowed in this build (menuconfig: umts_cell). Nothing is sent.\n");
 		else {
 			(void)board_value_load("umts_starts", &starts), (void)board_value_store("umts_starts", ++starts);
-			set = (struct umts_cell_set){.barred = v[2], .big = v[3] & 1, .cipher = v[3] & 2, .fast = v[3] & 4, .starts = (uint16_t)starts};
+			set = (struct umts_cell_set){.barred = v[2], .big = v[3] & 1 ? v[3] & 8 ? 1 : 2 : 0, .cipher = v[3] & 2, .fast = v[3] & 4, .starts = (uint16_t)starts};
 			wipe(typed, sizeof(typed)), start = false;
 			cpu_mhz(240);
 			const uint32_t t = us();

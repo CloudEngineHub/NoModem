@@ -135,7 +135,7 @@ static double slot_at(long long k) { return ((double)(int64_t)(cell.t - ear.t0) 
 
 static void say(char kind, const uint8_t *data, unsigned size)
 {
-	char line[2 * DCH_UP + 8];
+	char line[2 * sizeof(msg.block) + 8];
 	(void)sdr_console_write(line, (size_t)umts_line_hex(line, kind, data, size));
 }
 

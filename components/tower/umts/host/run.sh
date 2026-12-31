@@ -15,7 +15,7 @@ struct lte_ue { struct lte_ue_config config; uint8_t state; bool busy; struct lt
 python3 "$cell/gen_dl20.py" dl.S; python3 "$umts/gen_k9.py" .; python3 "$cell/gen_code.py" code.c
 flags="-O2 -g -Wall -Wextra -Wno-unused-parameter -Wno-sign-compare -Wno-pointer-sign -fno-strict-aliasing -D_GNU_SOURCE -DCONFIG_USE_SYSTEM_HEAP -Iinc -I$here -I$cell -I$umts/include -I$ue -I$ue/include
  -I$c/common/sms/include -I$c/common/esp_sdr/include -I$c/common/board_xtal/include -I$c/common/lte_phy -I$c/common/lte_sec/include -I$c/modem/lte_ue -I$c/modem/lte_ue/include -I$c/common/lte_phy/include -I$c/tower/core -I$c/tower/enb/pie/host -I$uicc/include -I$ss"
-host="-DTOWER_HOST=1 -DUMTS_PDUS=256 -DUMTS_RX_PDUS=128 -DS3_LTE_RLC_SDU_BYTES="; one=578; two="1202 -DUMTS_BODY=82"	# as in the firmware: one board, two
+host="-DTOWER_HOST=1 -DS3_LTE_RLC_SDU_BYTES="; one="578 -DUMTS_PDUS=160 -DUMTS_RX_PDUS=128"; two="1202 -DUMTS_BODY=82 -DUMTS_PDUS=256 -DUMTS_RX_PDUS=128"	# as in the firmware: one board, two
 layers="$umts/dch.c $umts/umts_rrc.c $umts/umts_link.c $umts/umts_nas.c $umts/umts_sec.c $umts/wcdma.c $c/common/sms/sms.c $c/common/lte_sec/s3_lte_sec.c $ss/crypto/aes-internal.c $ss/crypto/aes-internal-enc.c
  $ss/milenage/milenage.c $ss/milenage/milenage_usim.c $c/modem/lte_ue/s3_softsim.c $uicc/utils/ss_profile.c $c/modem/lte_ue/s3_lte_dl.c"
 core="$umts/umts_core.c $cell/umts_cell.c $cell/wcdma_dl.c $cell/wcdma_sysinfo.c $c/tower/core/tower_attach.c $c/tower/core/tower_core.c $c/tower/core/tower_dl.c $c/tower/core/tower_host.c"
@@ -56,10 +56,10 @@ last() { grep "$1" "$2" | tail -1 | sed 's/^/  /'; }
 card="999700000000001 fec86ba6eb707ed08905757b1bb44b8f 1006020f0a478bf6b699f15c062e42b3"	# made up: keys of TS 35.208 test set 3
 export RUN_S
 
-echo "=== the phone on the cell on one board, crystals 2 ppm apart: sign-in, cipher, pings, a text each way"
+echo "=== the phone on the cell on one board, crystals 2 ppm apart: sign-in, cipher, pings in blocks of 488 bits, a text each way"
 said() { log=$1; shift; for line; do grep -q "$line" "$log" || fail "$log: no '$line'"; done; grep -E "online|ANSWERED|TEXT|back after|bursts sent" "$log" | cut -c1-170 | tail -7 | sed 's/^/  /'; }
 RUN_S=24; other() { PPM=2 PAUSE=5000 ./phone cable 1 "200:a 23" "16000:t 15550100 World" > phone1.log 2>&1; }
-both cell1 ./cell1 cable 0 "60:s 100 5 0 2 $card" "14000:t 99910001 Hello"
+both cell1 ./cell1 cable 0 "60:s 100 5 0 3 $card" "14000:t 99910001 Hello"
 said phone1.log 'ciphered (UEA1)' 'PING 1 ANSWERED' 'TEXT from 15550100: Hello' 'TEXT SENT'
 grep -q 'to 15550100: World' cell1.log || fail "the phone's text is not in cell1.log"
 grep silences cell1.log | tail -1 | sed 's/.*messages \([0-9]*\) good.*dB), \([0-9]*\) bad.*/\1 \2/' | { read -r good bad; echo "  $good messages read, $bad answers without one"; [ "$good" -gt 20 ] && [ $((20 * bad)) -le "$good" ]; } || fail "cell1.log: answers that the phone did not take"

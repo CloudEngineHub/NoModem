@@ -199,8 +199,8 @@ static void bearer(struct umts_core *c)
 {
 	/* (a call or packets, one at a time on a connection: the call's channel has no place for packets, and bearer 5 is the call's then) */
 	const bool fast = c->fast && !c->refused && UMTS_BODY >= (int)DCH_DOWN;
-	if (c->link.data || c->call || send(c, UMTS_SRB_CMD, &(struct umts_rrc){.kind = UMTS_BEARER_SETUP, .rab = sub(c)->nsapi, .big = c->big, .fast = fast})) return;
-	c->link.data = true, c->link.big = c->big, c->link.fast = c->on_dch = fast;
+	if (c->link.data || c->call || send(c, UMTS_SRB_CMD, &(struct umts_rrc){.kind = UMTS_BEARER_SETUP, .rab = sub(c)->nsapi, .big = c->link.big, .fast = fast})) return;
+	c->link.data = true, c->link.fast = c->on_dch = fast;
 }
 
 /* The phone has proved itself and the keys are in use: what it came for. */
@@ -506,6 +506,7 @@ static void deliver(void *context, unsigned rb, uint8_t *sdu, size_t size)
 		if (c->call == UMTS_CALL_BEARER) { say(c, UMTS_CC_RELEASE_COMPLETE, UMTS_CC_NO_CHANNEL), c->call = UMTS_CALL_OVER; break; }
 		c->link.data = false;
 		if (c->link.fast) { c->link.fast = c->on_dch = false, c->refused = (uint8_t)(r.cause + 1), bearer(c); break; }	/* then on the common channels */
+		if (c->link.big) { c->link.big--, bearer(c); break; }
 		sub(c)->nsapi = 0;
 		if (c->pdp[0]) session_answer(c, UMTS_PDP_REJECT), c->pdp[0] = 0;
 		break;
@@ -555,7 +556,7 @@ static void common_in(struct umts_core *cores, unsigned n, struct umts_mac *m, u
 		c->texting = false, memset(c->side, 0, sizeof(c->side)), memset(c->pdp, 0, sizeof(c->pdp));
 		cores->serial += cores->serial == 0xffff ? 2 : 1;		/* a new name each time: a late block of the last connection is not for this one */
 		c->link.crnti = cores->serial, c->link.urnti = 1U << 20 | cores->serial;
-		c->who = r.who, c->changing = -1, c->cause = c->refused = 0, c->state = UMTS_CONNECTING;
+		c->who = r.who, c->changing = -1, c->cause = c->refused = 0, c->link.big = c->big, c->state = UMTS_CONNECTING;
 	}
 	c->heard = now, c->repeats = setup_times;
 	setup(cores, c, now);

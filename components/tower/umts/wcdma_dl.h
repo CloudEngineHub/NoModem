@@ -27,7 +27,7 @@ enum {
 	WCDMA_FRAME_BANKS = 25, WCDMA_FRAME_WORDS = 1200, WCDMA_BANK_WORDS = 48,   /* a word: 32 chips */
 	WCDMA_MAX_RUNS = 5,
 	WCDMA_RING = 8,             /* frames kept ready */
-	WCDMA_FACH_BITS = 168, WCDMA_FACH_BIG = 360 /* instead of it, never beside a paging block */, WCDMA_PCH_BITS = 240,                 /* one block of each in 10 ms, as block type 5 says */
+	WCDMA_FACH_BITS = 168, WCDMA_FACH_MID = 360, WCDMA_FACH_BIG = 488 /* instead of it, never beside a paging block */, WCDMA_PCH_BITS = 240,                 /* one block of each in 10 ms, as block type 5 says */
 };
 
 struct wcdma_job {      /* what the vector functions read: offsets fixed by gen_dl20.py */
