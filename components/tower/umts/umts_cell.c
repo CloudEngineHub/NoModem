@@ -11,6 +11,9 @@
 #include "umts_core.h"
 #include "umts_dch.h"
 #include "umts_sec.h"
+#ifdef TOWER_HOST
+#include "tower_host.h"
+#endif
 
 #define P sdr_console_printf
 enum { cards = 3, phones = 2, in_hand = 3 /* speech frames kept against the PC's jitter */ };
@@ -112,6 +115,9 @@ static void calls(uint32_t now)
 {
 #define HAS(c) ((c).call || (c).speech || (c).link.fast)
 	unsigned taken = 0;
+#ifdef TOWER_HOST
+	tower_host_uplink = dd.on && packets() ? 100U * DCH_UP : (UMTS_TURNS ? 10U : 16U) * (cores->big ? 40U : 16U);	/* on the RACH: messages a second (turns.h; a phone's own limit) */
+#endif
 	for (int i = 0; i < phones; i++) taken += HAS(cores[i]);
 	for (int i = 0; i < phones; i++) {
 		const bool free = !UMTS_TURNS && taken == HAS(cores[i]) && !(dd.on && dd.who != i);

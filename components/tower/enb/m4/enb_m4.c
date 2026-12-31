@@ -587,7 +587,7 @@ static void detect_task(void *arg)
 				   (unsigned long)heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL));
 	}
 #ifdef TOWER_HOST
-	tower_host_console = typed;
+	tower_host_console = typed, tower_host_uplink = 4000;	/* measured with an ordinary phone, 10 MHz */
 #endif
 	for (;;) {
 		sdr_sem_take(&g_found);

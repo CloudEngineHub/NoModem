@@ -72,7 +72,7 @@ antenna and a PC are enough.
 | Internet: websites in the phone's browser | done: readable after 3 to 17 s; the first one after the sign-in 26 to 45 s before the faster channel, open |
 | Internet: runs over 6 minutes | open |
 | Internet: a second phone at the same time | open; one phone has the data channel, and the hearing board hears no other meanwhile |
-| Internet on one board, at a usable speed | open; about 0.6 kB/s up |
+| Internet on one board, at a usable speed | open; by turns the cell reads 10 blocks a second from a phone: about 0.4 kB/s up, 1 kB/s down with the larger blocks (option 1). `internet.py` now shares that out, so on a PC pings pass beside the phone's own apps; a web page takes the better part of a minute. Next: larger blocks, fewer turns |
 | Internet: faster still | open; the phone's way up is the next limit, it needs a turbo decoder |
 | Cell on two boards without a PC between them | open; the PC carries the hearing board's lines |
 | Cell on one board: long runs | 22 minutes with our own phone, none of its 1,082 blocks lost; with an ordinary phone open |

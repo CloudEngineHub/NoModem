@@ -11,13 +11,14 @@ nobody reaches the phone. No administrator rights, no network settings. Ctrl+C e
 is as it was. Needs Python 3.8 and pyserial. Tested on Linux only, meant for macOS and Windows too.
 
 On the USB port (components/tower/core/tower_host.h) a phone's packet is hex in console lines, "ip+..." and "ip-...".
-"ip? 1020": the radio can take a packet for a phone, of at most 1020 bytes. The answer is one, or after 0.3 s none.
+"ip? 1020 4000": the radio can take a packet for a phone, of at most 1020 bytes, and a phone can send 4000 bytes a
+second (0: not known). The answer is a packet, or after 0.3 s none.
 Packets are only made when the radio asks, so nothing queues up here: a slow radio slows the sockets down, and they the
 servers. Radio and USB repeat by themselves what is lost, so a very simple TCP is enough: what is not the next byte is
 dropped, and what is not acknowledged within 3 s is all sent again.
 
 What a phone sends waits in the phone, first come, first served: a ping, a click and a download's acknowledgements behind an app's upload. Where the
-way up is slow (uplink) all connections' windows together are therefore a second of it at most: share().
+way up is slow (uplink) all connections' windows together are therefore a second of it at most, or two packets: share().
 
 DECT NR+ (apps/dect) has IPv6 packets; all of the above is the same for them. A name that has no IPv6 address, or none that this computer could
 use, gets one made from its IPv4 address (64:ff9b::/96, RFC 6052), and what goes there leaves this computer by IPv4.
@@ -35,7 +36,7 @@ lock = threading.RLock()
 tcps, udps = {}, {}                     # (protocol, phone, phone port, host, host port) -> Tcp; -> socket
 answers = []                            # packets for the phones outside of TCP connections
 out = queue.SimpleQueue()               # what the board gets next
-uplink = 0                              # bytes a second from a phone, if that is little (umts_two.py): then its connections share it; 0: no limit
+uplink = 0                              # bytes a second from a phone, if the cell says so: then its connections share it; 0: no limit
 evenly = itertools.cycle((0, 1))
 heard, refused = 0, {}                   # packets from the phones; those that go nowhere, by reason
 lag, turns = 0.0, 0                     # how long the last answer to new room took; how often there was some
@@ -81,13 +82,14 @@ def share():
     turn. Few with little to say use all of their room: while the phone's queue is short there is twice as much for them."""
     global turns
     now, size = time.monotonic(), mtu - 40
-    room = uplink - sum(flow.edge - flow.ack & M for flow in tcps.values() if flow.busy and now - flow.moved < 10)
+    pipe = max(uplink, 2 * size)
+    room = pipe - sum(flow.edge - flow.ack & M for flow in tcps.values() if flow.busy and now - flow.moved < 10)
     flows = sorted((flow for flow in tcps.values() if flow.sock and flow.edge - flow.ack & M < (size if flow.burst > 8192 else 1)), key=lambda flow: (flow.burst > 8192, -flow.began))
     if flows and turns % 4 == 0: flows.insert(0, min(flows, key=lambda flow: (flow.burst > 8192, flow.moved)))
     for flow in dict.fromkeys(flows):
         long = flow.burst > 8192
         more = size if long else 2 * size
-        if room < more + (uplink // 2 if long else -uplink * (lag < 0.6)): return
+        if room < more + (pipe // 2 if long else -pipe * (lag < 0.6)): return
         turns, room = turns + 1, room - more
         if flow.edge == flow.ack: flow.given = now
         flow.edge, flow.busy, flow.moved, flow.ack_due = flow.edge + more & M, True, now, True
@@ -317,14 +319,14 @@ def write():
 
 def listen():
     """Reads the port for ever. The console's other lines are printed."""
-    global asked, mtu, heard
+    global asked, mtu, heard, uplink
     text = packet = b''
     while True:
         *lines, text = (text + board.read(max(board.in_waiting, 1))).split(b'\n')
         for line in lines:
             kind = line[:3]
             if kind == b'ip?':
-                asked, mtu = time.monotonic(), int(line[3:] or 0)
+                asked, (mtu, uplink) = time.monotonic(), (*map(int, line[3:].split()), 0, 0)[:2]
                 with lock: send()
             elif kind in (b'ip+', b'ip-'):
                 try:

@@ -10,6 +10,7 @@
 
 void (*tower_host_console)(uint8_t c);
 struct tower_host_count tower_host_count;
+uint32_t tower_host_uplink;
 enum { gone = 30, wait = TOWER_HOST_HEAD > 2 ? 10000 : 1000 };	/* ms, for a packet: in NB-IoT the one before it takes a second */
 static unsigned unanswered = gone;	/* Our questions, one a second, since the PC's last answer; gone: the path is off */
 
@@ -66,7 +67,7 @@ size_t tower_host_down(const uint8_t ue[4], uint8_t *ip, size_t capacity)
 	tower_host_count.late += late && whole && size > 2 && !ours;
 	if (ours || (whole && size == 2) || late) got = asked = 0;
 	if (!got && capacity && (!asked || now() - asked > 1000)) {
-		(void)sdr_console_printf("ip? %u\n", (unsigned)(capacity < TOWER_HOST_MTU ? capacity : TOWER_HOST_MTU));
+		(void)sdr_console_printf("ip? %u %lu\n", (unsigned)(capacity < TOWER_HOST_MTU ? capacity : TOWER_HOST_MTU), (unsigned long)tower_host_uplink);
 		asked = now();
 		unanswered += unanswered < gone;
 	}
