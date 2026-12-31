@@ -76,7 +76,7 @@ class Board:
     def line(self, line):
         kind, line = line[:4], line.strip()
         try:
-            if kind[:3] == b'ip?': self.asked, self.most = time.monotonic(), int(line[3:])
+            if kind[:3] == b'ip?': self.asked, self.most = time.monotonic(), int(line[3:].split()[0])  # (then a number for internet.py)
             elif kind[:3] in (b'ip+', b'ip-'):
                 self.packet = (self.packet if kind[2:3] == b'-' else b'') + bytes.fromhex(line[3:].decode())
                 if len(self.packet) >= 40 and self.packet[0] >> 4 == 6 and len(self.packet) == 40 + int.from_bytes(self.packet[4:6], 'big'):
@@ -88,7 +88,7 @@ class Board:
                 if address != self.address: self.up(socket.inet_ntop(socket.AF_INET6, address), server)
                 self.address = address
             else: print('board:', line.decode('ascii', 'replace'), flush=True)
-        except (ValueError, AttributeError): self.count['broken'] += 1
+        except (ValueError, IndexError, AttributeError): self.count['broken'] += 1
 
     def run(self):
         """Until the board is gone; then why says so."""
