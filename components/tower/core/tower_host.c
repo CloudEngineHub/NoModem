@@ -73,11 +73,12 @@ size_t tower_host_down(const uint8_t ue[4], uint8_t *ip, size_t capacity)
 	return ours ? size - 2 : 0;
 }
 
-bool tower_host_waits(const uint8_t ue[4])
+bool tower_host_waits(const uint8_t ue[4], bool keep)
 {
 	(void)tower_host_down((const uint8_t[4]){0}, NULL, tower_host_on() ? TOWER_HOST_MTU : 0);
 	const bool here = got > 2 + 20 && got == 2 + ((size_t)in[0] << 8 | in[1]) && !memcmp(whose(), ue, 4);
-	if (here) since = now();
-	return here;
+	if (here && keep) since = now();
+	else if (here) got = asked = 0, tower_host_count.late++;
+	return here && keep;
 }
 #endif

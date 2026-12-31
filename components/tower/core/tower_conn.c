@@ -202,7 +202,7 @@ int tower_conn_dl(struct tower_conn *c, uint32_t frame, uint8_t *mac)
 			c->moved = frame;
 		c->oldest = oldest;
 		/* An attach that does not go on, a UE that is silent for long or does not answer: the release. */
-		if ((int32_t)(frame - c->ul_frame) >= (!up ? TOWER_CONN_PROBE : tower_text_waits(c->net, c->link->who) ? TOWER_CONN_YIELD : nb ? TOWER_CONN_NB_IDLE : TOWER_CONN_IDLE) ||
+		if ((int32_t)(frame - c->ul_frame) >= (!up ? TOWER_CONN_PROBE : nb && !c->net->crowded ? TOWER_CONN_NB_IDLE : nb ? TOWER_CONN_YIELD : tower_text_waits(c->net, c->link->who) ? TOWER_CONN_YIELD : TOWER_CONN_IDLE) ||
 		    (int32_t)(frame - c->moved) >= TOWER_CONN_STUCK ||
 		    (late && due && c->probes == TOWER_CONN_POLLS)) tower_attach_release(c->link);
 		n = tower_attach_dl(c->link, mac, up ? big : tbs);

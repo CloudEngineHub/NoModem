@@ -546,7 +546,7 @@ static bool packet_waits(const struct tower_net *net, unsigned who)
 #ifdef TOWER_HOST
 	uint8_t ue[4];
 	ue_address(net, who, ue);
-	return net->ues[who].here && net->ues[who].pages < TOWER_PAGES && tower_host_waits(ue);
+	return net->ues[who].here && tower_host_waits(ue, net->ues[who].pages < (net->nb ? TOWER_NB_PAGES : TOWER_PAGES));
 #else
 	return (void)net, (void)who, false;
 #endif
@@ -557,8 +557,9 @@ int tower_page(const struct tower_net *net, const struct tower_sub *subs, unsign
 	for (unsigned i = 0; net->ues && i < count; i++) {
 		/* The frame: IMSI mod 1024 mod T (TS 36.304 7.1); NB-IoT, where nB is T / 2: twice the IMSI mod 4096 mod T / 2. */
 		const unsigned cycle = net->nb ? TOWER_NB_PAGING_CYCLE : TOWER_PAGING_CYCLE;
-		if ((strtoull(subs[i].imsi, NULL, 10) * (net->nb ? 2 : 1) - frame) % cycle || (!waits(net, i) && !packet_waits(net, i))) continue;
+		if (!net->ues[i].here || net->ues[i].connected || (strtoull(subs[i].imsi, NULL, 10) * (net->nb ? 2 : 1) - frame) % cycle || (!waits(net, i) && !packet_waits(net, i))) continue;
 		if (net->ues[i].pages >= 3U && frame / cycle % (512U / cycle)) continue;	/* it may be out of reach for a while: then every 5 s */
+		if (!out) return (int)i;
 		/* PCCH-Message (TS 36.331 6.2.2): Paging with a list of one record: S-TMSI, packet side. PCCH-Message-NB is the same but for that last bit. */
 		const uint8_t id[5] = {net->mme[2], net->tmsi[0], net->tmsi[1], net->tmsi[2], (uint8_t)(net->tmsi[3] + i)};
 		size_t pos = 0;
