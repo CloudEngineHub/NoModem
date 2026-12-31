@@ -182,13 +182,13 @@ static bool retune(struct dect_link *l, float most)
 /* The level of every step-th of `count` samples, without what stands still. */
 static float loudness(const uint32_t *w, int count, int step)
 {
-	float re = 0, im = 0, e = 0;
+	int re = 0, im = 0, e = 0;
 	for (int n = 0; n < count; n += step) {
 		const int i = (int32_t)(w[n] << 12) >> 22, q = (int32_t)(w[n] << 22) >> 22;
-		re += (float)i, im += (float)q, e += (float)(i * i + q * q);
+		re += i, im += q, e += i * i + q * q;
 	}
-	const float all = (float)(count / step);
-	return sqrtf(fmaxf(e / all - (re * re + im * im) / (all * all), 0));
+	const float all = (float)(count / step), a = (float)re / all, b = (float)im / all;
+	return sqrtf(fmaxf((float)e / all - a * a - b * b, 0));
 }
 /* Nobody else sends? 83 us of listening as late as our turn allows: the standard wants it until the packet's start. */
 static bool is_free(struct dect_link *l, uint64_t when)
@@ -216,23 +216,35 @@ static enum dect_what ask(struct dect_link *l, uint32_t f, enum dect_what what, 
 {
 	const struct dect_mac *const m = &l->mac;
 	const int room = (m->rach.length - ours) * subslot / place + 1;
-	uint64_t first;
 	if (l->pass >= room) return l->pass -= room > 0 ? room : 0, DECT_NOTHING;
 	const uint64_t when = at(l, f, m->rach.start) + (uint64_t)l->pass * place;
 	build(l, what, 1);
 	if (when < dect_air_now() + 2 * (turn + 84) * us) return DECT_NOTHING;	/* the next time */
 	if (!is_free(l, when)) return l->pass = (int)(esp_random() % (uint32_t)(l->window + 1)), DECT_NOTHING;
 	if (!fire(l, 1, when) || what != DECT_REQUEST) return DECT_NOTHING;
-	/* The answer may begin anywhere within a frame (6.4.3.4, header format 001): capture after capture, and only a loud one is read. One that
-	 * lies across two is lost: other borders the next time. */
+	/* The answer may begin anywhere within a frame (6.4.3.4, header format 001). A capture over all three banks, without a gap, holds what begins in 11
+	 * subslots; only its loud place is read. What lies between two captures is lost: other borders the next time. */
+	enum { part = 2040, before = 4200 /* a run's end may hide the beginning */ };
 	enum dect_what got = DECT_NOTHING;
-	uint64_t opens = when + (uint64_t)(m->rach.half ? 24 : ours + 2) * subslot + (uint64_t)(l->n.tries++ % 3) * subslot;
+	struct esp_sdr_rx_span all;
+	uint64_t opens = when + (uint64_t)((m->rach.half ? 24 : ours + 2) + l->n.tries++ % 3 * 3) * subslot - around * us;
 	const uint64_t end = when + (24 + frame_subslots) * subslot;
-	while (got == DECT_NOTHING && opens < end && hear(l, opens, ours, 1000, &first)) {
-		bool loud = false;
-		for (int k = 0; k < 8; k++) loud |= loudness(l->in.words + k * 2040, 2040, 15) > 1.17f * l->quiet;
-		if (loud) got = read(l, first, begins, 2);
-		opens = dect_air_now() + (around + 60) * us;
+	while (got == DECT_NOTHING && opens < end && dect_air_long(opens, &all) == 0) {
+		float level[ESP_SDR_RX_SPAN_MAX / part], most = 0;
+		int place[ESP_SDR_RX_SPAN_MAX / part], parts = 0, n = 0;
+		for (unsigned s = 0; s < all.segs; n += (int)all.seg[s++].count)
+			for (int k = 0; k + part <= (int)all.seg[s].count; k += part)
+				place[parts] = n + k, level[parts] = loudness(all.seg[s].words + k, part, 6), most = fmaxf(most, level[parts++]);
+		if (most > 1.17f * l->quiet) {
+			int k = 0;
+			while (level[k] < (l->quiet + most) / 2) k++;	/* the first place well above the noise */
+			const int last = (int)all.count - capture, early = place[k] < before ? 0 : place[k] - before, from = early < last ? early : last;
+			esp_sdr_rx_span_copy(&all, (size_t)from, capture, dect_air_bank(0));
+			l->in = (struct dect_heard){.count = capture, .words = dect_air_bank(0)}, l->latest = capture - ours * (subslot / 15) + 1300;
+			got = read(l, all.t0 + (uint64_t)from * 15, begins, 4);
+			if (got == DECT_BEACON) got = DECT_NOTHING;	/* the answer may still come */
+		}
+		opens = dect_air_now() + 60 * us;
 	}
 	back_off(l, got == DECT_NOTHING);
 	return got;

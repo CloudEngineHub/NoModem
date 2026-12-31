@@ -31,14 +31,16 @@ if [ $# -eq 0 ]; then
 	# IPv6: 5 and 20 % of the packets spoiled each way; at the end of the range
 	export IP=1
 	"$o/link_test" 40 7 3 20 100 1e9 4 5 5; "$o/link_test" 40 -7 3 20 100 1e9 4 20 20; RELEASE=2 "$o/link_test" 40 3 -3 11 100 1e9 4 0 0 -2
-	# 40 starts, 8 at a time: joined, with an address and packets both ways within 12 s
-	bad=0
+	# 40 starts, 8 at a time: joined, with an address and packets both ways within 12 s; nearly all with the first request
+	bad=0 asked=0
 	for i in 0 1 2 3 4; do
 		for j in 1 2 3 4 5 6 7 8; do (SEED=$((8 * i + j)) timeout 120 "$o/link_test" 12 $((5 * i + 2 * j - 18)) 3 $((10 + j)) 100 1e9 4 5 5 > "$o/start$j.txt" || echo "start $((8 * i + j)) of 40: bad") & done
 		wait
 		bad=$((bad + $(cat "$o"/start?.txt | grep -c '^FAIL' || true)))
+		asked=$((asked + $(sed -n 's/^portable.* requests \([0-9]*\),.*/\1 +/p' "$o"/start?.txt | tr -d '\n') 0))
 	done
-	echo "40 starts, $bad bad"
+	echo "40 starts, $bad bad, $asked requests"
+	[ "$asked" -le 60 ] || bad=$((bad + 1))
 	python3 -I "$here/inet6_test.py" || bad=1
 	exit $((bad > 0))
 fi

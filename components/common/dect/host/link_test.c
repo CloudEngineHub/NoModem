@@ -26,7 +26,7 @@ static bool with_ip;
 static double copy;	/* its part of the signal */
 static uint32_t bytes[2];
 static double fc = 1890.432e6, snr = 25, cost = 1, drift, warm, wander, until, cut = 1e9;	/* s; wander: the beacons beside their true times */
-struct side { double now /* true time */, rest /* of a cycle */, ppm, corr, left, phase; uint64_t cycles; uint32_t bank[3][words_most], capture[words_most]; struct dect_link l; struct dect_ip ip; double online; bool warm[8], other; uint32_t good, wrong, next, due; };
+struct side { double now /* true time */, rest /* of a cycle */, ppm, corr, left, phase; uint64_t cycles; uint32_t bank[3][words_most], capture[ESP_SDR_RX_SPAN_MAX]; struct dect_link l; struct dect_ip ip; double online; bool warm[8], other; uint32_t good, wrong, next, due; };
 static struct side side[2];
 static _Thread_local struct side *me;
 static struct sent { int by, count, dice; double from, hz, lo; float *iq; } sent[kept];
@@ -88,7 +88,7 @@ int dect_air_hear(uint64_t at, int count, const uint32_t **words, uint64_t *firs
 	struct side *const you = &side[me == side];
 	pthread_mutex_lock(&lock);
 	while (you->now < end && you->now < until) pthread_cond_wait(&moved, &lock);	/* until nothing more can come into this capture */
-	static _Thread_local float sum[words_most][2];
+	static _Thread_local float sum[ESP_SDR_RX_SPAN_MAX][2];
 	memset(sum, 0, sizeof(sum));
 	for (unsigned k = 0; k < kept; k++) {
 		const struct sent *const s = &sent[k];
@@ -119,6 +119,18 @@ int dect_air_hear(uint64_t at, int count, const uint32_t **words, uint64_t *firs
 	}
 	return 0;
 }
+
+/* In runs as on the chip, where a bank ends and where the engine goes round in it. */
+int dect_air_long(uint64_t at, struct esp_sdr_rx_span *all)
+{
+	static const uint32_t runs[] = {15360, 1024, 14336, 2048, 13312};
+	const uint32_t *w;
+	const int bad = dect_air_hear(at, ESP_SDR_RX_SPAN_MAX, &w, &all->t0);
+	for (all->segs = all->count = 0; all->segs < 5; all->count += runs[all->segs++]) all->seg[all->segs].words = w + all->count, all->seg[all->segs].count = runs[all->segs];
+	go(me->now + 450e-6);	/* a guess: the look at its level */
+	return bad;
+}
+void esp_sdr_rx_span_copy(const struct esp_sdr_rx_span *all, size_t from, size_t count, uint32_t *to) { memcpy(to, all->seg[0].words + from, count * 4), go(me->now + 400e-6); }
 
 /* The chip's times as measured there; the second core's part of reading is taken off by count, a search that finds nothing is a guess. */
 bool __real_dect_find(struct dect_heard *, int, int, void *);

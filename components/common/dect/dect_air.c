@@ -48,6 +48,13 @@ int dect_air_hear(uint64_t at, int count, const uint32_t **words, uint64_t *firs
 	return rc;
 }
 
+int dect_air_long(uint64_t at, struct esp_sdr_rx_span *all)
+{
+	if (at < sdr_cycles64()) return -ETIME;
+	dect_air_wait(at - 200 * us);
+	return esp_sdr_rx_capture_span_at(ESP_SDR_RATE_16MSPS, ESP_SDR_RX_SPAN_MAX, at, 1000, NULL, NULL, all);
+}
+
 #ifdef CONFIG_DECT_ALLOW_TX
 _Static_assert(DECT_AIR_HOLE == ESP_SDR_SEAM_CYCLES / 6, "the hole between two banks");
 static enum esp_sdr_tx_slot then(void *user, uint32_t k, uint32_t deadline) { return (void)deadline, k == 0 && *(int *)user ? ESP_SDR_TX_SLOT_PLAY : ESP_SDR_TX_SLOT_STOP; }
