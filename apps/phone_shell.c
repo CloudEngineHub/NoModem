@@ -169,6 +169,7 @@ static void cmd_ping(unsigned seconds, const char *host, unsigned every)
 	const esp_ping_callbacks_t calls = {.on_ping_success = ping_good};
 	const unsigned lost = losses;
 	esp_ping_handle_t h;
+	config.data_size = MIN(config.data_size, LTE_UE_HOLD_MTU - 48U);	/* in one packet: our cells do not put pieces together */
 	memcpy(&config.target_addr, &ours.dns, sizeof(ours.dns));
 #ifdef CONFIG_LTE_RADIO_DECT
 	IP_SET_TYPE(&config.target_addr, IPADDR_TYPE_V6);
