@@ -380,8 +380,8 @@ network refuses is not tried again before the standard allows it. What the phone
 > **Shielded lab or licence only**, as for the 4G test cell above: cable first, test devices and test SIMs only. **A phone on this cell reaches
 > nobody by a call, and emergency calls are refused.**
 
-**One board or two.** One board alone sends and listens by turns: sign-in, text messages and slow data. For phone calls and
-usable internet one board sends and a second one hears, each with its own cable to the phone, both on the PC's USB.
+**One board or two.** One board alone sends and listens by turns: sign-in, text messages and internet. For phone calls and
+faster internet one board sends and a second one hears, each with its own cable to the phone, both on the PC's USB.
 
 Run the scanner once on each board first: all of them use the crystal value it stores, and the cell does not start without one. Then:
 
@@ -407,8 +407,9 @@ What you type there goes to the cell. Start it with one line, up to two cards on
 s <seconds> <power step, 0 to 8> <barred, 0 or 1> <options> <IMSI> <K, 32 hex digits> <OPc, 32 hex digits>
 ```
 
-Options, add them up: 1 for larger data blocks (faster), 2 for encryption, and with two boards 4 for a data channel. **For internet on two boards
-use 5:** 38 kB/s down and 5.8 up with an Android phone. The channel comes with the phone's mobile data and goes after 30 quiet seconds; while one
+Options, add them up: 1 for larger data blocks (faster), 2 for encryption, 4 for a data channel, 8 for blocks of 360 bits with option 1, not 488
+(a phone that refuses the longest gets the shorter ones by itself). **For internet use 5:** on two boards 38 kB/s down
+and 5.8 up with an Android phone; on one board 25 and 2.4. The channel comes with the phone's mobile data and goes after 30 quiet seconds; while one
 phone has it, a second one and calls wait. **Phone calls work without encryption only**, and with mobile data switched off on the phone.
 Start with a low power step.
 
@@ -416,7 +417,7 @@ Start with a low power step.
 |---|---|
 | `t 99910001 Hello` | A text to the first card's phone; `99910002` is the second card's. A phone's texts to `15550100` appear here |
 | `o 99910001 15550123` | Two boards: calls the phone, with that number shown. `e` hangs up. A phone's own call is taken at once |
-| any other key | The cell falls silent at once |
+| any other key | The cell falls silent at once; with a phone connected it is told first: 2 s, or at once with a second key |
 
 The far end of a call says a made-up vowel. What the phone says is only counted, never kept.
 

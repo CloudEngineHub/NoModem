@@ -16,7 +16,8 @@ enum {
 	EAR_NDATA = 1200,             /* data symbols of 64 chips in a message */
 	EAR_STEPS = EAR_TB + 24,
 };
-#define EAR_KNOCK 5.5f                /* a knock's ratio is above this */
+#define EAR_KNOCK 5.5f                /* a knock's ratio is above this; */
+#define EAR_SURE 12.0f                /* beside a phone on the dedicated channel above this: what it sends comes to 6 now and then, and over and over when it repeats a block; a real knock to 60 and more */
 
 /* ---- the recorder: what the receive stream gives, kept as a ring of bytes: three samples summed into one (5.33 MS/s: the 3.84 Mcps signal and its
  * roll-off fit; 1.39 bytes a chip), I in the byte's upper four bits and Q in the lower four, on a scale whose steps grow (sign and 3 bits: 0.33 to

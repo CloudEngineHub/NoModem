@@ -14,10 +14,11 @@ static inline unsigned umts_size(unsigned big) { return big == 0 ? UMTS_SMALL : 
 enum { UMTS_MAC_HEAD = 3, UMTS_PDU = UMTS_BIG - UMTS_MAC_HEAD /* the longest RLC block */ };
 enum { UMTS_RBS = 6, UMTS_SRBS = 5 };
 #ifndef UMTS_PDUS
-#define UMTS_PDUS 64			/* RLC blocks (16 bytes of a message) in store for what goes out, for all bearers together, and for all of a cell's phones */
+#define UMTS_PDUS 64			/* RLC blocks (16 bytes of a message) in store for what goes out, for all bearers together, and for all of a cell's phones. Our phone: 64, so its longest message
+				 * or packet, either way, is UMTS_SDU = 768 bytes; a longer one is dropped */
 #endif
 #ifndef UMTS_RX_PDUS
-#define UMTS_RX_PDUS (UMTS_PDUS + 16)	/* ... for what comes in, from each phone: the longest message and a window behind it, or the link may stand still */
+#define UMTS_RX_PDUS (UMTS_PDUS + 16)	/* ... for what comes in, for all of a cell's phones: the longest message and a window behind it, or the link may stand still */
 #endif
 #ifndef UMTS_BODY
 #define UMTS_BODY 58			/* UMTS_PDU, the longest block in store; 82 where bearer 5 may be on a dedicated channel (dch.h: DCH_DOWN) */
@@ -30,7 +31,7 @@ typedef uint32_t (*umts_uia)(const uint8_t ik[16], uint32_t count, uint32_t fres
 /* f8 (UEA1): data changed in place. bearer: its number - 1. */
 typedef void (*umts_uea)(const uint8_t ck[16], uint32_t count, unsigned bearer, bool down, uint8_t *data, size_t bits);
 
-struct umts_pdu { uint16_t sn; uint8_t of /* whose: umts_link.id; 0: free */, rb, size, tries; bool again, missing, open /* in: deciphered */; uint8_t body[UMTS_BODY]; };
+struct umts_pdu { uint16_t sn; uint8_t of /* whose: umts_link.id; 0: free */, rb, size, tries; bool again : 1, missing : 1, open : 1 /* in: deciphered */; uint8_t body[UMTS_BODY]; };
 struct umts_rb {
 	uint16_t built, sent, acked;	/* out: the next number to give; to send first; the lowest without an answer. Modulo 4096, UM 128 */
 	uint16_t next, high, taken;	/* in: lowest missing, highest seen + 1; the first block not yet given on in full */
@@ -77,8 +78,8 @@ struct umts_link {
 	struct umts_rb rb[UMTS_RBS];
 	struct umts_pdu *tx;		/* [UMTS_PDUS], the owner's; links with other ids may share it. From here on umts_link_reset() leaves all as it is, but for the blocks */
 	uint8_t id;			/* the owner's: not 0 */
-	struct umts_pdu rx[UMTS_RX_PDUS];
-	uint8_t work[UMTS_SDU];
+	struct umts_pdu *rx;		/* [UMTS_RX_PDUS], the same */
+	uint8_t *work;			/* [UMTS_SDU]: a message that is put together; the owner's, shared too, free outside of umts_link_rx() */
 };
 
 /* uia, uea, deliver, context, tx and id stay, and the cell's bearer 0, one stream for all phones; all else is as new. */

@@ -13,7 +13,8 @@ static int failures;
 static void check(bool ok, const char *what) { printf("  %-110s %s\n", what, ok ? "ok" : "FAIL"), failures += !ok; }
 
 static struct umts_link cell, phone;
-static struct umts_pdu store[2][UMTS_PDUS];
+static struct umts_pdu store[2][UMTS_PDUS], in[2][UMTS_RX_PDUS];
+static uint8_t work[2][UMTS_SDU];
 static unsigned pending;			/* cipher changes that came before the last one was reached */
 static struct end { struct umts_link *l; unsigned got[UMTS_RBS], sent[UMTS_RBS], wrong; size_t size; uint8_t msg[UMTS_SDU]; } ends[2] = {{.l = &cell}, {.l = &phone}};
 
@@ -48,7 +49,7 @@ static void reset(void)
 	ends[0].wrong = ends[1].wrong = 0;
 	for (int i = 0; i < 2; i++) {
 		struct umts_link *l = ends[i].l;
-		l->uia = umts_f9, l->uea = umts_f8, l->deliver = deliver, l->context = &ends[i], l->tx = store[i], l->id = 1;
+		l->uia = umts_f9, l->uea = umts_f8, l->deliver = deliver, l->context = &ends[i], l->tx = store[i], l->rx = in[i], l->work = work[i], l->id = 1;
 		umts_link_reset(l, i == 0);
 		l->crnti = 0x1234, l->urnti = 0x00156789, l->data = true;
 	}
@@ -206,6 +207,12 @@ static void by_hand(void)
 	while (umts_link_tx(&cell, 7000, block)) {}
 	feed("0310010000", 3, false), feed("02001000", 3, false);	/* (25.322 9.2.2.11.2: its number is at most the first hole) */
 	check(umts_link_tx(&cell, 7010, block) && (block[3] & 0x7f) == 0 && block[4] >> 3 == 1 && cell.rb[3].acked == 1, "a status in two blocks: what the first one lacks goes out again");
+	/* A status without news, again and again: the last block is still repeated after its time. */
+	reset();
+	umts_link_send(&cell, 3, want, 10);
+	bool again = umts_link_tx(&cell, 8000, block) && !umts_link_tx(&cell, 8100, block);
+	for (uint32_t t = 8100; t < 8100 + UMTS_POLL_MS; t += 100) umts_link_rx(&cell, &(struct umts_mac){.rb = 3, .size = 18, .pdu = {0x02}}, t);
+	check(again && umts_link_tx(&cell, 8000 + UMTS_POLL_MS, block) && block[3] & 0x80, "a status that confirms nothing new does not put off a repeat");
 	/* Packets of a phone that comes back wait for its START: in the clear they would be lost to it. */
 	reset();
 	umts_cipher_key(&cell, UMTS_PS, (const uint8_t[16]){1});

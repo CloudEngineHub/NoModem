@@ -70,12 +70,12 @@ antenna and a PC are enough.
 | Calls from the phone, every time | open; once the hearing board did not find the phone on the call's channel, and the call was given up after 12 s |
 | Cell on two boards: internet | done with the same phone: 38 kB/s down for one file, 5.8 kB/s up, small web pages after 1 s |
 | Internet: websites in the phone's browser | done: readable after 3 to 17 s; the first one after the sign-in 26 to 45 s before the faster channel, open |
-| Internet: runs over 6 minutes | open |
-| Internet: a second phone at the same time | open; one phone has the data channel, and the hearing board hears no other meanwhile |
-| Internet on one board, at a usable speed | open; by turns the cell reads 10 blocks a second from a phone: on a PC 0.4 kB/s up, 1.4 kB/s down with blocks of 488 bits (option 1), the longest that every phone must take. `internet.py` shares that out. One Android phone takes these blocks (2,903 messages, none bad), but with its 60 open connections a ping still needs 7 to 19 s, a page fails. Next: a dedicated channel by turns |
+| Internet: runs over 6 minutes | on one board one run of 590 s: the channel stayed through 25 s of silence and was released after 30; after rests of 1 to 2.5 minutes the phone was back with its first answer in 3.5 to 4.2 s. Longer, and on two boards: open |
+| Internet: a second phone at the same time | open; one phone has the data channel. On two boards the hearing board hears no other meanwhile; on one board a second phone signs in, pings and has texts beside it, on a PC only |
+| Internet on one board, at a usable speed | works with one Android phone, over a cable: a dedicated channel by turns (option 4). The cell sends one frame of 10 ms and hears the phone in the next. Two runs: 126 of 126 pings (0.14 to 0.26 s on the mean once it was at work), a small page in 1.5 to 2 s, a page of about 200 kB in 15 and 18 s, 25 kB/s down and 2.4 up at most. Open: a phone with 60 connections of its own (these had 9 at most). Without option 4, or if the phone refuses the channel: 0.4 kB/s up, 1.4 kB/s down |
 | Internet: faster still | open; the phone's way up is the next limit, it needs a turbo decoder |
 | Cell on two boards without a PC between them | open; the PC carries the hearing board's lines |
-| Cell on one board: long runs | 22 minutes with our own phone, none of its 1,082 blocks lost; with an ordinary phone open |
+| Cell on one board: long runs | 22 minutes with our own phone, none of its 1,082 blocks lost; with an ordinary phone see above |
 | Two commercial phones at once | open: not tried. The cell offers one signature and one place to knock, so of two that come at once it reads one, and the other repeats |
 | Calls with encryption, or beside mobile data | open; the cell refuses them |
 | Phone: sign in, encryption, address, pings | works over a cable with our own cell on one board, which it treats as any other: online after 6 s |

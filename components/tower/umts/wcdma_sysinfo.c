@@ -17,8 +17,6 @@
                                     cell's board may reach the phone some 80 dB down */
 #define MAX_UL_DBM       (UMTS_TURNS ? 0 : 20)    /* dBm: most a phone may send; it knocks louder and louder, only until it is answered */
 #define T_BARRED         0       /* 0..7 = 10 s .. 1280 s until a phone looks again at a barred cell */
-#define CPICH_TX_DBM     (UMTS_TURNS ? 34 : 40)   /* the pilot's power as the phone is told: its first power is lower by as much. By turns less, so that a shop
-                                    phone does not drown our own */
 #define UL_INTERFERENCE  (-70)  /* dBm; with CONSTANT_VALUE it sets a phone's first preamble power (25.331 8.5.7) */
 #define CONSTANT_VALUE   (-10)   /* dB */
 #define PERSISTENCE      1       /* 1..8: a phone may start an access with probability 2^-(N-1) (25.331 8.5.12) */
@@ -58,7 +56,9 @@ static void sib1(const struct wcdma_sysinfo_cell *c)
 	put(1, 1); put(0, 1);           /* ps-domain, gsm-MAP */
 	put(1, 3); put(c->rac, 8); put(1, 8);   /* 2 octets: RAC, NMO = 1 (network mode of operation II) */
 	put(1, 2);                      /* cn-DRX-CycleLengthCoeff 7 */
-	put(0, 22);                     /* ue-ConnTimersAndConstants: all 22 fields at their defaults */
+	/* ue-ConnTimersAndConstants: of the 22 fields T312 (6 s), T313 (15 s) and N313 (200) are given: a phone waits long before it calls a dedicated channel lost.
+	 * N312 and N315 are 1 by default, so it is quickly content again */
+	put(1U << 8 | 3U << 5, 22), put(6, 4), put(15, 4), put(7, 3);
 	put(10, 4); put(7, 3);          /* t-300 2000 ms, n-300 7: an answer that comes later than T300 is good too, until the last try is over */
 	put(1, 4); put(0, 3);           /* t-312 1 s, n-312 1 */
 }
@@ -105,7 +105,7 @@ static void tfs(unsigned tti, unsigned size, unsigned from, unsigned rm, unsigne
 }
 
 /* Type 5: the common physical channels. One PRACH with its AICH, one S-CCPCH with paging and one FACH, the PICH. */
-static void sib5(unsigned big)
+static void sib5(unsigned big, int pilot_dbm)
 {
 	put(4, 3);                      /* primaryCCPCH-Info present; no cell broadcast, no extension */
 	put(0, 1);                      /* sib6indicator: no type 6 */
@@ -135,7 +135,7 @@ static void sib5(unsigned big)
 	put(1, 1); put(0, 4); put(0, 4); put(15, 4);   /* ASC 0: the first of the available signatures, all available subchannels */
 	put(0, 21);                     /* ac-To-ASC-MappingTable: 7 x class 0 */
 	put(0, 1); put(0x1f, 5);        /* fdd: all five present */
-	put(CPICH_TX_DBM + 10, 6);      /* primaryCPICH-TX-Power */
+	put((unsigned)(pilot_dbm + 10), 6);      /* primaryCPICH-TX-Power */
 	put(CONSTANT_VALUE + 35, 5);    /* constantValue */
 	/* powerRampStep 2 dB, by turns 1, preambleRetransMax 32: a cell by turns hears one place in ten and answers the knock after it: so a phone comes by that
 	 * place in every ramp and is not much louder by then. */
@@ -203,7 +203,7 @@ static void mib(const struct wcdma_sysinfo_cell *c)
 		put(sib_type[i] - 1U, 5);   /* sibSb-Type: sysInfoType1, 3, 5, 7, 11 */
 		if (i == SIB1) put((1U + c->turn) & 255U, 8);   /* PLMN-ValueTag 2, one more each turn */
 		else if (i == SIB3) put((c->barred ? 0 : 1) + 2 * UMTS_TURNS, 2);   /* CellValueTag 1 or 2; by turns 3 or 4 */
-		else if (i != SIB7) put(i == SIB5 ? 2 : 0, 2);   /* CellValueTag 1, type 5: 3; type 7 has none */
+		else if (i != SIB7) put(c->turn & 3U, 2);   /* CellValueTag 1 to 4, another one each turn; type 7 has none */
 		put(n > 1, 1); put(0, 1);   /* segCount unless 1; no sib-PosOffsetInfo: consecutive blocks */
 		if (n > 1) put(n - 1, 4);
 		put(3, 4); put(sib_pos[i], 4);   /* sib-Pos: rep32, position / 2 */
@@ -221,7 +221,7 @@ void wcdma_sysinfo_init(const struct wcdma_sysinfo_cell *c)
 		wpos = at * 8;
 		if (i == SIB1) sib1(c);
 		else if (i == SIB3) sib3(c);
-		else if (i == SIB5) sib5(c->big);
+		else if (i == SIB5) sib5(c->big, c->pilot_dbm);
 		else if (i == SIB7) sib7();
 		else if (i == SIB11) sib11(c);
 		else mib(c);

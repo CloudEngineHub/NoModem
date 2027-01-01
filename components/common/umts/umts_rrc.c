@@ -201,12 +201,16 @@ static void dedicated(struct walk *x, unsigned config)
 	(void)f(x, 1, 0); (void)f(x, 1, 0); (void)f(x, 1, 1);		/* dl-CommonTransChInfo: fdd; the combinations of a call as up */
 	(void)f(x, 1, config == DCH_CALL);
 	if (config != DCH_CALL) combinations(x, down, false);
-	(void)f(x, 5, n - 1);						/* down: the first with a quality target, the others as up */
+	(void)f(x, 5, n - 1);						/* down: the first with a quality target, the others as up where they are */
 	(void)f(x, 2, 2); (void)f(x, 1, 0); (void)f(x, 5, 0);
 	/* in class A "no speech" is a block of no bits with its CRC there: the phone knows the format by it (no TFCI) */
 	(void)f(x, 1, 0), formats(x, &down->t[0], 0);
 	(void)f(x, 6, 63 - 20);						/* 1 block in 100 wrong: what its power commands aim at (we do not follow them) */
-	for (unsigned i = 1; i < DCH_TRCHS; i++) if (down->t[i].tfs) (void)f(x, 2, 0), (void)f(x, 1, 0), (void)f(x, 5, i), (void)f(x, 1, 1), (void)f(x, 1, 0), (void)f(x, 5, i);
+	for (unsigned i = 1; i < DCH_TRCHS; i++) if (down->t[i].tfs) {
+		(void)f(x, 2, 0); (void)f(x, 1, 0); (void)f(x, 5, i);
+		if (f(x, 1, !memcmp(&down->t[i], &up->t[i], sizeof(down->t[i])))) (void)f(x, 1, 0), (void)f(x, 5, i);
+		else formats(x, &down->t[i], i == DCH_SIGNALLING ? 4 : 0);
+	}
 	/* ul-ChannelRequirement: DPCCH and one DPDCH. First power: -40 dB - the pilot as received (8.5.3; the RACH's first preamble has the same); 7 frames of
 	 * DPCCH alone, 7 more before bearers 1 to 4 send; power commands by algorithm 2 (25.214 5.1.2.2.3: five alike move it 1 dB, anything else nothing). */
 	(void)f(x, 1, 0); (void)f(x, 1, 1); (void)f(x, 1, 0);
@@ -383,9 +387,9 @@ static int message(struct walk *x, struct umts_rrc *r)
 	}
 	case UMTS_RELEASE_CCCH: urnti(x, r); /* fall through */
 	case UMTS_RELEASE: {
-		const unsigned have = f(x, 2, 0);
+		const unsigned have = f(x, 2, r->fast ? 2 : 0);		/* on a dedicated channel: N308, it confirms four times */
 		r->transaction = (uint8_t)f(x, 2, r->transaction);
-		if (have & 2) skip(x, 3);
+		if (have & 2) (void)f(x, 3, 3);
 		r->cause = (uint8_t)f(x, 3, r->cause);
 		return 0;
 	}

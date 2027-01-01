@@ -35,7 +35,7 @@ static void ours(uint8_t big)
 	static struct umts_fach f;
 	struct umts_sccpch c;
 	memset(&s, 0, sizeof(s));
-	wcdma_sysinfo_init(&(struct wcdma_sysinfo_cell){.mcc = 999, .mnc = 70, .mnc_digits = 2, .lac = 0x1234, .rac = 7, .cell_id = 1, .psc = 173, .big = big, .turn = 3});
+	wcdma_sysinfo_init(&(struct wcdma_sysinfo_cell){.mcc = 999, .mnc = 70, .mnc_digits = 2, .lac = 0x1234, .rac = 7, .cell_id = 1, .psc = 173, .pilot_dbm = UMTS_TURNS ? 34 : 40, .big = big, .turn = 3});
 	for (unsigned sfn = 0; sfn < 32; sfn += 2) {
 		uint8_t b[31], bit[246];
 		wcdma_bch_block(sfn, b);
