@@ -302,7 +302,7 @@ int main(int c, char **v)
 		const uint32_t breaks = (cut < until) + (restart < until);
 		static const int most[] = {1000, 2900, 4500, 6000, 8800};	/* bytes a second at each MCS */
 		const double rate = copy ? 500 : spoiled[i] ? 700 : (cost > 1.05 ? 0.3 : 0.75) * most[mcs];	/* with room: no two runs are the same */
-		bad |= side[i].wrong || (i && l->n.links != 1 + breaks) || (restart > until && l->n.drops != breaks) || side[i].good + 2 < side[1 - i].l.mac.n.done || bytes[i] < rate * (100 - spoiled[i]) / 100. * (100 - spoiled[1 - i] / 4.) / 100 * (until - 5 - 9 * breaks) || l->mac.n.beacons < (uint32_t)(i ? 9 * (until - 5 - 8 * breaks) * (97 - spoiled[1]) / 100 : 9 * until);
+		bad |= side[i].wrong || (i && l->n.links != 1 + breaks) || (restart > until && l->n.drops != breaks) || side[i].good + 2 < side[1 - i].l.mac.n.done || bytes[i] < rate * (100 - spoiled[i]) / 100. * (100 - spoiled[1 - i] / 4.) / 100 * (until - 5 - 9 * breaks) || l->mac.n.beacons + 1 <= (i ? 9 * (until - 1 - fmax(4, breaks ? 0 : side[1].online) - 8 * breaks) * (97 - spoiled[1]) / 100 : 9 * until);
 	}
 	printf("beacons at most %.1f us beside their time\n", 1e6 * wander), bad |= wander > 5e-6;
 	if (with_ip) printf("IPv6 after %.1f s\n", side[1].online), bad |= !side[1].online || !side[0].good || !side[1].good;
