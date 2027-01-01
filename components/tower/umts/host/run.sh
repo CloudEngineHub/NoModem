@@ -53,7 +53,7 @@ echo "=== the packets' dedicated channel down, read by down.py"
 ./code_test || fail "the random access code of gen_code.py is not that of ear_code_init()"
 both() { rm -f cable; name=$1; shift; "$@" > "$name.log" 2>&1 & other; wait; }	# two boards on one cable: "$@", and other()
 last() { grep "$1" "$2" | tail -1 | sed 's/^/  /'; }
-card="999700000000001 465b5ce8b199b49faa5f0a2ee238a6bc cd63cb71954a9f4e48a5994e37a02baf"	# made up: keys of TS 35.208 test set 1
+card="999700000000001 fec86ba6eb707ed08905757b1bb44b8f 1006020f0a478bf6b699f15c062e42b3"	# made up: keys of TS 35.208 test set 3
 export RUN_S
 
 echo "=== the phone on the cell on one board, crystals 2 ppm apart: sign-in, cipher, pings, a text each way"

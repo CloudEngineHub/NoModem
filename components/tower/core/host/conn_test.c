@@ -802,8 +802,8 @@ static void traffic(void)
 
 int main(void)
 {
-	hex("465b5ce8b199b49faa5f0a2ee238a6bc", sub.key, 16);
-	hex("cd63cb71954a9f4e48a5994e37a02baf", sub.opc, 16);
+	hex("fec86ba6eb707ed08905757b1bb44b8f", sub.key, 16);
+	hex("1006020f0a478bf6b699f15c062e42b3", sub.opc, 16);
 	strcpy(ue.sim.imsi, sub.imsi);
 	memcpy(ue.sim.key, sub.key, 16);
 	memcpy(ue.sim.opc, sub.opc, 16);

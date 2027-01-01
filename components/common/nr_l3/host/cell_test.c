@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: AGPL-3.0-or-later */
 /* Phones (nr_ue.c) on one cell (nr_core.c), over a channel that carries one block at a time and loses some: sign-in, packets, texts, pages, several at
  * once; and what must not happen: wrong keys, unknown cards, replays, false cells, broken blocks. The blocks of some runs go to
- * run_<name>.txt for tshark, the keys to run_<name>.keys and .kamf (nas_check.py). Keys: TS 35.208 test set 1 with one byte changed a card; 001-01. */
+ * run_<name>.txt for tshark, the keys to run_<name>.keys and .kamf (nas_check.py). Keys: TS 35.208 test set 3 with one byte changed a card; 001-01. */
 #include <errno.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -71,7 +71,7 @@ static void begin(unsigned n, unsigned percent)		/* connections, lost blocks */
 	nr_net_init(&net, 1, 1);
 	contexts = n, loss = percent, now = 1000, turn = 0, bad = 0, block_ms = 12, next_rnti = 0x4601;
 	for (unsigned i = 0; i < most; i++) {
-		hex("465b5ce8b199b49faa5f0a2ee238a6bc", subs[i].card.key), hex("cd63cb71954a9f4e48a5994e37a02baf", subs[i].card.opc);
+		hex("fec86ba6eb707ed08905757b1bb44b8f", subs[i].card.key), hex("1006020f0a478bf6b699f15c062e42b3", subs[i].card.opc);
 		subs[i].card.key[0] ^= (uint8_t)i, subs[i].card.amf[0] = 0x80, subs[i].card.sqn = 32;
 		sprintf(subs[i].card.imsi, "00101000000000%u", i + 1);
 		sprintf(boxes[i].number, "9991000%u", i + 1);

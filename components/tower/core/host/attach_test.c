@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: AGPL-3.0-or-later */
 /* Host peer test of tower_attach (who may attach, the attach after authentication, detach, release) against the phone side: the UE's MAC, RLC,
  * PDCP, RRC, NAS, soft SIM and user plane from components/modem/lte_ue, unchanged. Every MAC PDU also goes to
- * attach_<run>.txt for an independent tshark decode (attach_test.sh). Keys: TS 35.208 Test Set 1 (published). */
+ * attach_<run>.txt for an independent tshark decode (attach_test.sh). Keys: TS 35.208 Test Set 3 (published). */
 #include "tower_attach.h"
 #include "tower_dl.h"
 #include "s3_lte_up.h"
@@ -1274,8 +1274,8 @@ static void fuzz(void)
 
 int main(int argc, char **argv)
 {
-	hex("465b5ce8b199b49faa5f0a2ee238a6bc", sub.key, 16);
-	hex("cd63cb71954a9f4e48a5994e37a02baf", sub.opc, 16);
+	hex("fec86ba6eb707ed08905757b1bb44b8f", sub.key, 16);
+	hex("1006020f0a478bf6b699f15c062e42b3", sub.opc, 16);
 	strcpy(ue.sim.imsi, sub.imsi);
 	memcpy(ue.sim.key, sub.key, 16);
 	memcpy(ue.sim.opc, sub.opc, 16);

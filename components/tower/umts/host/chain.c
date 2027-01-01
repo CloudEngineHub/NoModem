@@ -17,8 +17,8 @@
 #include "umts_sec.h"
 #include "umts_ue.h"
 
-#define KEY "465b5ce8b199b49faa5f0a2ee238a6bc"		/* a made-up card, keys of TS 35.208 test set 1 */
-#define OPC "cd63cb71954a9f4e48a5994e37a02baf"
+#define KEY "fec86ba6eb707ed08905757b1bb44b8f"		/* a made-up card, keys of TS 35.208 test set 3 */
+#define OPC "1006020f0a478bf6b699f15c062e42b3"
 
 enum { bank_us = 400, frame_us = 10000, half_us = TURNS_HALF * frame_us, read_us = 31600 /* from the message's silence to its block, on the board */, talk_us = 3000000 };
 static struct way { const char *name; int loss /* % of messages, FACH and paging blocks */, ahead /* so far is the card's count beyond the cell's */, data /* then packets */, texts /* then, from idle, a text

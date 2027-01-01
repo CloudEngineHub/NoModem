@@ -13,7 +13,7 @@ lib = C.CDLL(sys.argv[1], os.RTLD_LAZY); NOISE = float(sys.argv[2]) if len(sys.a
 rng = np.random.default_rng(7); AHEAD = 12; PCI = 2; LATE, OFF = 17., 180.; POLL = 25000      # t-PollRetransmit's default in NB-IoT, ms
 
 # The card and NAS security (TS 35.206, 33.401), by OpenSSL
-K, OPC = bytes.fromhex('465b5ce8b199b49faa5f0a2ee238a6bc'), bytes.fromhex('cd63cb71954a9f4e48a5994e37a02baf')
+K, OPC = bytes.fromhex('fec86ba6eb707ed08905757b1bb44b8f'), bytes.fromhex('1006020f0a478bf6b699f15c062e42b3')
 xor = lambda a, b: bytes(x ^ y for x, y in zip(a, b))
 aes = lambda k, x: Cipher(algorithms.AES(k), modes.ECB()).encryptor().update(x)
 def f2345(rand, r, c): t = xor(aes(K, xor(rand, OPC)), OPC); return xor(aes(K, xor(t[r:] + t[:r], bytes(15) + bytes([c]))), OPC)

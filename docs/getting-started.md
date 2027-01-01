@@ -424,7 +424,7 @@ The far end of a call says a made-up vowel. What the phone says is only counted,
 After each run the board restarts and waits for the next line.
 
 **The 3G phone** knows nothing of our cell: it finds a cell at 2140 MHz, reads its settings and signs in as any phone does. It has a made-up card at the start,
-`999700000000001` with the published test keys of 3GPP TS 35.208 (set 1); that goes on the cell's start line. Its console:
+`999700000000001` with the published test keys of 3GPP TS 35.208 (set 3); that goes on the cell's start line. Its console:
 
 | Type | What |
 |---|---|

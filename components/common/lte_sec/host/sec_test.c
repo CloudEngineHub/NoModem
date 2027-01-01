@@ -6,7 +6,7 @@
  *   - 128-EEA2:      3GPP TS 33.401 Annex C (the AES-CTR ciphering test set; via Open5GS's security-test.c).
  *   - KDF chain:     an independent implementation (srsRAN test_security_kdf.cc) for K_ASME, K_NASenc/int, K_eNB,
  *                    K_RRCenc/int and K_UPenc -- its K_ASME uses MCC 001 / MNC 01 (our test PLMN 001-01).
- *   - MILENAGE:      3GPP TS 35.208 Test Set 1 (f1, f1*, f2, f3, f4, f5, f5* and OPc; the shared onomondo-uicc code).
+ *   - MILENAGE:      3GPP TS 35.208 Test Set 3 (f1, f1*, f2, f3, f4, f5, f5* and OPc; the shared onomondo-uicc code).
  * AES and SHA-256 are the PC's here (sec_soft.h); the chip's hardware passed the same vectors on 2026-12-24. */
 
 #include "s3_lte_sec.h"
@@ -132,32 +132,32 @@ static void test_kdf(void)
 	check("K_UPenc  (low 128)", as.k_up_enc,  "9c3c92e1ddc0c8c5706cbb8f955e8263", 16);
 }
 
-/* --- MILENAGE (TS 35.208 Test Set 1), the shared onomondo-uicc code --- */
+/* --- MILENAGE (TS 35.208 Test Set 3), the shared onomondo-uicc code --- */
 static void test_milenage(void)
 {
-	printf("3GPP TS 35.208 MILENAGE Test Set 1:\n");
+	printf("3GPP TS 35.208 MILENAGE Test Set 3:\n");
 	uint8_t k[16], rand[16], sqn[6], amf[2], op[16], opc[16];
 	uint8_t mac_a[8], mac_s[8], res[16], ck[16], ik[16], ak[6], akstar[6];
 	size_t res_len = 0;
 	(void)res_len;
 
-	unhex("465b5ce8b199b49faa5f0a2ee238a6bc", k, sizeof(k));
-	unhex("23553cbe9637a89d218ae64dae47bf35", rand, sizeof(rand));
-	unhex("ff9bb4d0b607", sqn, sizeof(sqn));
-	unhex("b9b9", amf, sizeof(amf));
-	unhex("cdc202d5123e20f62b6d676ac72cb318", op, sizeof(op));
+	unhex("fec86ba6eb707ed08905757b1bb44b8f", k, sizeof(k));
+	unhex("9f7c8d021accf4db213ccff0c7f71a6a", rand, sizeof(rand));
+	unhex("9d0277595ffc", sqn, sizeof(sqn));
+	unhex("725c", amf, sizeof(amf));
+	unhex("dbc59adcb6f9a0ef735477b7fadf8374", op, sizeof(op));
 
 	milenage_opc_gen(opc, k, op);
-	check("OPc", opc, "cd63cb71954a9f4e48a5994e37a02baf", 16);
+	check("OPc", opc, "1006020f0a478bf6b699f15c062e42b3", 16);
 	milenage_f1(opc, k, rand, sqn, amf, mac_a, mac_s);
-	check("f1  MAC-A", mac_a, "4a9ffac354dfafb3", 8);
-	check("f1* MAC-S", mac_s, "01cfaf9ec4e871e9", 8);
+	check("f1  MAC-A", mac_a, "9cabc3e99baf7281", 8);
+	check("f1* MAC-S", mac_s, "95814ba2b3044324", 8);
 	milenage_f2345(opc, k, rand, res, ck, ik, ak, akstar);
-	check("f2  RES", res, "a54211d5e3ba50bf", 8);
-	check("f3  CK",  ck,  "b40ba9a3c58b2a05bbf0d987b21bf8cb", 16);
-	check("f4  IK",  ik,  "f769bcd75104460412767271 1c6d3441", 16);
-	check("f5  AK",  ak,  "aa689c648370", 6);
-	check("f5* AKstar", akstar, "451e8beca43b", 6);
+	check("f2  RES", res, "8011c48c0c214ed2", 8);
+	check("f3  CK",  ck,  "5dbdbb2954e8f3cde665b046179a5098", 16);
+	check("f4  IK",  ik,  "59a92d3b476a0443487055cf88b2307b", 16);
+	check("f5  AK",  ak,  "33484dc2136b", 6);
+	check("f5* AKstar", akstar, "deacdd848cc6", 6);
 }
 
 int main(void)
