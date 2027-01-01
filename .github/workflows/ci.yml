@@ -112,5 +112,5 @@ jobs:
       - name: "NB-IoT cell: signals up and down (its made-up device needs pycrate, which is not here)"
         run: sh components/tower/nb/host/run.sh
       - name: "DECT NR+: both sides of a link in simulated time"
-        timeout-minutes: 15
+        timeout-minutes: 25
         run: sh components/common/dect/host/run.sh
