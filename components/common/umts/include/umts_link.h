@@ -36,7 +36,8 @@ struct umts_rb {
 	uint16_t next, high, taken;	/* in: lowest missing, highest seen + 1; the first block not yet given on in full */
 	uint8_t done;			/* length fields of that block already used */
 	bool lost;			/* UM: wait for a message's beginning */
-	bool polled, reset_ack;		/* owing a status; owing the answer to a reset */
+	bool polled, reset_ack, moved;	/* owing a status; owing the answer to a reset; to a move of the window, with this number: */
+	uint8_t at;
 	uint8_t reset;			/* the last reset's number + 1 */
 	uint32_t poll_at, status_at;	/* when the last block, the last status went out */
 };

@@ -122,7 +122,7 @@ static void acknowledged(struct walk *x, bool discard, bool fast)
 	(void)f(x, 2, 0); (void)f(x, 1, 1);				/* AM, polling */
 	(void)f(x, 2, discard ? 2 : 3); (void)f(x, 4, 15);		/* noDiscard, dat40; or maxDAT, dat40, te500, mm8 */
 	if (discard) (void)f(x, 4, 13), (void)f(x, 3, 3);
-	(void)f(x, 4, 3); (void)f(x, 4, 9); (void)f(x, 3, 0);		/* tw32, tr500, rst1 */
+	(void)f(x, 4, 3); (void)f(x, 4, 9); (void)f(x, 3, discard);	/* tw32, tr500, rst1 (no reset, the connection ends); or rst4: three */
 	(void)f(x, 6, fast ? 0x18 : 0x10); (void)f(x, 6, UMTS_POLL_MS / 10 - 1);	/* tp300 = 29 */
 	if (fast) (void)f(x, 3, 3);					/* with each 8th block */
 	(void)f(x, 2, 3);						/* with the last one, and the last again */

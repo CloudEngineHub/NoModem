@@ -190,6 +190,28 @@ static void by_hand(void)
 	check(answered && ends[0].size == 2 && cell.rb[3].next == 1, "a reset: answered with our count, both directions begin at 0, the counts' upper parts one on");
 	umts_link_rx(&cell, &(struct umts_mac){.rb = 3, .size = 18, .pdu = {0x10}}, 0);
 	check(cell.rb[3].next == 1 && cell.rb[3].reset_ack, "the same reset again: only the answer is repeated");
+	/* The phone gives up on a message (MRW: 1 number, 2; 0 length fields): what is here of it goes, the window moves, and it is told so. */
+	reset();
+	const unsigned had = ends[0].got[3];
+	feed("8000" "31313131313131313131313131313131", 3, false);
+	feed("06100200", 3, false);
+	const bool moved = umts_link_tx(&cell, 5000, block) && !memcmp(block + 3, (const uint8_t[]){0x07, 0x00, 0x02, 0x20, 0x02}, 5) && cell.rb[3].next == 2;
+	feed("8011" "05" "fe" "7a7a", 3, false), feed("06100200", 3, false);
+	check(moved && ends[0].got[3] == had + 1 && ends[0].size == 2 && umts_link_tx(&cell, 6000, block) && !memcmp(block + 3, (const uint8_t[]){0x07, 0x00, 0x03, 0x20, 0x03}, 5), "a message given up: the window moves, said again for an old one");
+	feed("8005" "05" "fe" "7a7a", 3, false);		/* (number 0: old, with a poll) */
+	check(umts_link_tx(&cell, 6500, block) && block[3] == 0x02 && block[4] == 0x00 && block[5] == 0x30, "... and the next status does not say it again");
+	/* A status in two blocks: the first has a list and no acknowledgement. */
+	reset();
+	for (int i = 0; i < 3; i++) umts_link_send(&cell, 3, want, 20);
+	while (umts_link_tx(&cell, 7000, block)) {}
+	feed("0310010000", 3, false), feed("02001000", 3, false);	/* (25.322 9.2.2.11.2: its number is at most the first hole) */
+	check(umts_link_tx(&cell, 7010, block) && (block[3] & 0x7f) == 0 && block[4] >> 3 == 1 && cell.rb[3].acked == 1, "a status in two blocks: what the first one lacks goes out again");
+	/* Packets of a phone that comes back wait for its START: in the clear they would be lost to it. */
+	reset();
+	umts_cipher_key(&cell, UMTS_PS, (const uint8_t[16]){1});
+	const bool waits = !umts_link_room(&cell, 300);
+	umts_cipher_data(&cell, 5);
+	check(waits && umts_link_room(&cell, 300), "no packet before the packets' cipher has begun");
 	reset();		/* unacknowledged, down: begins in the middle: skipped to the first length field that says so */
 	phone.rb[1].next = 5;
 	const unsigned before = ends[1].got[1];
