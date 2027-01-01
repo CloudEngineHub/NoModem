@@ -78,18 +78,18 @@ def cell(phone): return CELL if len(phone) == 4 else phone[:12] + phone[8:12]   
 
 def share():
     """Under the lock: who may send now. First the connections with little to say, the newest before the others (somebody waits for it), but each fourth
-    turn is for the one that waits longest; then the long uploads, segment by segment, in half of the room. A new connection has no answer before its
+    turn is for the one that waits longest; then the long uploads, segment by segment, on a slow cell in half of the room. A new connection has no answer before its
     turn. Few with little to say use all of their room: while the phone's queue is short there is twice as much for them."""
     global turns
     now, size = time.monotonic(), mtu - 40
-    pipe = max(uplink, 2 * size)
+    pipe = max(min(uplink, 4 * size), uplink * 2 // 5, 2 * size)             # 0.4 s if that is enough for two uploads: more only waits in the phone
     room = pipe - sum(flow.edge - flow.ack & M for flow in tcps.values() if flow.busy and now - flow.moved < 10)
     flows = sorted((flow for flow in tcps.values() if flow.sock and flow.edge - flow.ack & M < (size if flow.burst > 8192 else 1)), key=lambda flow: (flow.burst > 8192, -flow.began))
     if flows and turns % 4 == 0: flows.insert(0, min(flows, key=lambda flow: (flow.burst > 8192, flow.moved)))
     for flow in dict.fromkeys(flows):
         long = flow.burst > 8192
         more = size if long else 2 * size
-        if room < more + (pipe // 2 if long else -pipe * (lag < 0.6)): return
+        if room < more + (pipe // 2 * (pipe == 2 * size) if long else -pipe * (lag < 0.6)): return
         turns, room = turns + 1, room - more
         if flow.edge == flow.ack: flow.given = now
         flow.edge, flow.busy, flow.moved, flow.ack_due = flow.edge + more & M, True, now, True
