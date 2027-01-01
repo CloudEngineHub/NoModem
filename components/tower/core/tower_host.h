@@ -32,6 +32,9 @@ size_t tower_host_down(const uint8_t ue[4], uint8_t *ip, size_t capacity);
 /* While nobody is connected, for the pages: asks for a packet, too. Is one here for the phone with address ue? It waits on for it;
  * keep false: it is dropped, others may be behind it. */
 bool tower_host_waits(const uint8_t ue[4], bool keep);
+/* The IPv4 packet that waits, if it is for none of the phones that are here: first is the first one's address, bit k of here the one k after it
+ * (the third octet does not count). It waits no longer; it stays where it is until the port is read again. NULL: there is none. */
+uint8_t *tower_host_stranger(const uint8_t first[4], uint32_t here, size_t *size);
 
 /* What the PC sends outside of these answers (a line typed at the console), byte by byte; NULL: dropped. */
 extern void (*tower_host_console)(uint8_t c);

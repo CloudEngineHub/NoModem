@@ -383,6 +383,7 @@ static int nas_in(struct nr_core *c, uint8_t *msg, size_t size)
 	case NR_REG_COMPLETE:
 		s->registered = true;
 		c->state = NR_CORE_ACTIVE;
+		if (c->boxes) c->boxes[c->who].full = false;	/* one more try */
 		return 0;
 	case NR_UL_TRANSPORT: return transport(c, p, (size_t)n);
 	case NR_DEREG_REQUEST: {
@@ -612,6 +613,9 @@ bool nr_core_grant(const struct nr_core *c)
 #ifdef TOWER_HOST	/* internet through the PC (tower_host.h): its next packet for this phone, when little else waits */
 static void from_host(struct nr_core *c)
 {
+	uint32_t here = 0;
+	for (unsigned i = 0; i < c->count; i++) here |= (uint32_t)(c->subs[i].registered || there(c, i)) << i;
+	tower_strangers(c->net, here);
 	for (unsigned rb = NR_DRB; rb <= NR_DRB2; rb++) {
 		const uint8_t *first = c->net->ue_ip, ue[4] = {first[0], first[1], (uint8_t)(first[2] + (rb == NR_DRB2)), (uint8_t)(first[3] + c->who)};
 		size_t room = TOWER_HOST_MTU;

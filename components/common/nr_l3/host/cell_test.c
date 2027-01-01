@@ -200,6 +200,7 @@ static size_t out_size, in_size;
 static bool no_host, stream;	/* stream: the same packet again and again */
 bool tower_host_on(void) { return !no_host; }
 void tower_host_up(const uint8_t *ip, size_t size) { memcpy(out_there, ip, size), out_size = size; }
+uint8_t *tower_host_stranger(const uint8_t first[4], uint32_t here, size_t *size) { return (void)first, (void)here, (void)size, NULL; }
 bool tower_host_waits(const uint8_t ue[4], bool keep) { return (void)ue, (void)keep, false; }	/* (the 4G core's pages) */
 size_t tower_host_down(const uint8_t ue[4], uint8_t *ip, size_t capacity)
 {
@@ -831,6 +832,10 @@ static void together(void)
 	const bool still = boxes[2].size && z->texts == 3;
 	(void)nr_ue_send_text(&z->ue, NULL, NULL, 0), wait(500);
 	check(rests && still && z->texts == 4 && !strcmp(z->text, "Later") && !boxes[2].size, "no room for a text: the cell keeps it and does not call for it; it comes once there is room");
+	no_room = true, (void)nr_core_text(cells, "99910003", "1234", "After all"), wait(500);
+	const bool full = z->box.full && boxes[2].size;
+	no_room = z->box.full = false, (void)nr_ue_leave(&z->ue), z->on = false, wait(3000), z->on = true, (void)until_online(3, 20000), wait(500);
+	check(full && z->texts == 5 && !strcmp(z->text, "After all") && !boxes[2].size, "... or once the phone signs in anew");
 	nr_core_release(subs[2].at), z->deaf = true, wait(300);
 	(void)nr_core_text(cells, "99910003", "1234", "Nobody there"), wait(60000);
 	check(subs[2].pages == NR_CORE_PAGES && boxes[2].size, "no answer: paged 10 times, then no more; the text waits");

@@ -201,6 +201,9 @@ static void messages(void)
 	run(60000, all_free);
 	if (trace) fclose(trace);		/* tshark takes all blocks for one phone's */
 	trace = NULL;
+	no_room = true;
+	check(!umts_core_text(cells, "99910001", "After all") && !paging(20000, text_taken) && box.full && boxes[0].size && (no_room = box.full = false, umts_ue_leave(&phones[0]), run(20000, NULL), umts_ue_init(&phones[0], &sim[0], &sequence[0]), umts_ue_cell(&phones[0], 1, 1, 2, 1),
+	      umts_ue_start(&phones[0], UMTS_WANT_CS | UMTS_WANT_PS, now), run(40000, text_taken) || paging(60000, text_taken)) && !strcmp(came[0], "15550100 After all"), "no room, then switched off and on: the text comes once more");
 	umts_ue_start(&phones[1], UMTS_WANT_CS, now), run(20000, NULL);
 	run(60000, all_free);
 	came[0][0] = 0;

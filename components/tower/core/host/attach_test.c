@@ -916,6 +916,8 @@ static void texts(const char *run, const char *back, const struct tower_net *bas
 	s3_lte_texts = &phone_texts;
 	const struct s3_lte_attach_request r = {.imsi = sub.imsi, .transaction = 0, .plmn_index = 1, .eea_algorithms = 0xa0, .eia_algorithms = 0x20, .pdn_pco = true, .texts = true};
 	const int k = s3_lte_attach_srb1(&r, pdu, sizeof(pdu)), n = tower_rrc_setup_complete_nas(pdu + 1, (size_t)k - 5, nas, sizeof(nas));
+	uint8_t first[sizeof(nas)];
+	memcpy(first, nas, sizeof(nas));
 	connect(&net);
 	ue.rx.srb2 = true;
 	const bool known = n > 0 && tower_attach_initial(&t, &sub, 1, 0, nas, (size_t)n, &ksi) == 0 && challenge(&sub, ksi) == 0;
@@ -985,6 +987,14 @@ static void texts(const char *run, const char *back, const struct tower_net *bas
 	close_log();
 	check(!ues[0].here && !service(&net, "tmp", false), "after a detach: no more");
 	close_log();
+	if (!base->cipher) { s3_lte_texts = NULL; return; }	/* (once is enough, and the next run keeps its keys: tshark guesses at what is ciphered) */
+	/* A phone that had no room was switched off and on: one more try */
+	(void)tower_text(&net, "99910001", "After all"), boxes[0].full = true;
+	const unsigned had = told.n;
+	connect(&net);
+	ue.rx.srb2 = true;
+	check(tower_attach_initial(&t, &sub, 1, 0, first, (size_t)n, &ksi) == 0 && challenge(&sub, ksi) == 0 && tower_attach_begin(&t, first, (size_t)n, &av) == 0 && (pump(100), t.state == TOWER_ATTACH_ACTIVE) &&
+	      told.n == had + 1 && !strcmp(told.text, "After all") && !boxes[0].size, "no room for a text, then signed in anew: it comes once more");
 	s3_lte_texts = NULL;
 }
 

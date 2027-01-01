@@ -217,6 +217,7 @@ static void accept(struct umts_core *c, unsigned side)
 		return;
 	}
 	if (s->request == UMTS_CM_REQUEST || s->request == UMTS_PAGE_RESPONSE) return;	/* here, too: now the text messages */
+	if (c->net->post.boxes) c->net->post.boxes[s->who].full = false;	/* signed in anew: one more try */
 	if (side == UMTS_CS) at = area(c, put(out, (const uint8_t[]){UMTS_MM, UMTS_LU_ACCEPT}, 2)), *at++ = 0x17;
 	else {
 		at = put(out, (const uint8_t[]){UMTS_GMM, UMTS_ATTACH_ACCEPT, 1 /* packets only */, c->net->t3412, 0x44 /* text messages: lowest priority */}, 5);
@@ -631,6 +632,12 @@ static void tick(struct umts_core *cores, struct umts_core *c, uint32_t now)
 
 bool umts_core_tx(struct umts_core *cores, unsigned n, uint32_t now, uint8_t block[UMTS_BLOCK])
 {
+#ifdef TOWER_HOST
+	uint32_t here = 0;
+	for (unsigned i = 0; i < cores->count; i++) here |= (uint32_t)(cores->subs[i].here[UMTS_PS] && cores->subs[i].nsapi) << i;
+	for (unsigned i = 0; i < n; i++) if (cores[i].state != UMTS_FREE && cores[i].side[UMTS_PS].step > UMTS_IDENTITY) here |= 1U << cores[i].side[UMTS_PS].who;
+	tower_strangers(cores->net, here);
+#endif
 	for (unsigned i = 0; i < n; i++) tick(cores, &cores[i], now);
 	for (unsigned i = 0; i < n; i++) if (umts_link_tx(&cores[(cores->turn + i) % n].link, now, block)) return cores->turn = (uint8_t)((cores->turn + i + 1) % n), true;
 	return false;

@@ -194,6 +194,9 @@ int tower_conn_dl(struct tower_conn *c, uint32_t frame, uint8_t *mac)
 	const bool due = (int32_t)(frame - c->dl_frame) >= (nb ? TOWER_CONN_NB_POLL : data ? TOWER_CONN_POLL_DATA : TOWER_CONN_POLL);
 	int n = 0, rlc = 0;			/* The MAC PDU's size, or an RLC PDU in amd for it */
 	if (!tower_conn_live(c)) return 0;
+#ifdef TOWER_HOST
+	tower_kept_strangers(c->net, c->count);
+#endif
 	if (c->phase == conn_link) {
 		const bool up = c->link->state == TOWER_ATTACH_ACTIVE;
 		const bool late = (int32_t)(frame - c->heard) >= TOWER_CONN_PROBE;

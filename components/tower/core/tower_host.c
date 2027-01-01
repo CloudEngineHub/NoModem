@@ -75,12 +75,24 @@ size_t tower_host_down(const uint8_t ue[4], uint8_t *ip, size_t capacity)
 	return ours ? size - 2 : 0;
 }
 
+static bool complete(void) { return got > 2 + 20 && got == 2 + ((size_t)in[0] << 8 | in[1]); }
+static void drop(void) { got = asked = 0, tower_host_count.late++; }
+
 bool tower_host_waits(const uint8_t ue[4], bool keep)
 {
 	(void)tower_host_down((const uint8_t[4]){0}, NULL, tower_host_on() ? TOWER_HOST_MTU : 0);
-	const bool here = got > 2 + 20 && got == 2 + ((size_t)in[0] << 8 | in[1]) && !memcmp(whose(), ue, 4);
+	const bool here = complete() && !memcmp(whose(), ue, 4);
 	if (here && keep) since = now();
-	else if (here) got = asked = 0, tower_host_count.late++;
+	else if (here) drop();
 	return here && keep;
+}
+
+uint8_t *tower_host_stranger(const uint8_t first[4], uint32_t here, size_t *size)
+{
+	const unsigned who = (uint8_t)(whose()[3] - first[3]);
+	if (!complete() || in[2] != 0x45 || (who < 32 && here >> who & 1U && !memcmp(whose(), first, 2))) return NULL;
+	*size = got - 2;
+	drop();
+	return in + 2;
 }
 #endif

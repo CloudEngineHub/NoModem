@@ -554,6 +554,9 @@ static bool packet_waits(const struct tower_net *net, unsigned who)
 
 int tower_page(const struct tower_net *net, const struct tower_sub *subs, unsigned count, uint32_t frame, uint8_t out[TOWER_PAGE_BYTES])
 {
+#ifdef TOWER_HOST
+	if (out) tower_kept_strangers(net, count);
+#endif
 	for (unsigned i = 0; net->ues && i < count; i++) {
 		/* The frame: IMSI mod 1024 mod T (TS 36.304 7.1); NB-IoT, where nB is T / 2: twice the IMSI mod 4096 mod T / 2. */
 		const unsigned cycle = net->nb ? TOWER_NB_PAGING_CYCLE : TOWER_PAGING_CYCLE;
@@ -833,6 +836,25 @@ size_t tower_answer_ip(const struct tower_net *net, unsigned who, uint8_t *ip, s
 	return header + n;
 }
 
+#ifdef TOWER_HOST
+void tower_strangers(const struct tower_net *net, uint32_t here)
+{
+	size_t size, n;
+	uint8_t *const ip = tower_host_stranger(net->ue_ip, here, &size);
+	if (!ip || ip[9] != 6) return;
+	struct tower_net pc = *net;		/* the PC as the phone, and the phone's address as one of the cell's: a reset */
+	memcpy(pc.ue_ip, ip + 12, 4), memcpy(pc.ip, ip + 16, 3);
+	if ((n = tower_answer_ip(&pc, 0, ip, size, size))) tower_host_up(ip, n);
+}
+
+void tower_kept_strangers(const struct tower_net *net, unsigned count)
+{
+	uint32_t here = 0;
+	for (unsigned i = 0; net->ues && i < count; i++) here |= (uint32_t)net->ues[i].here << i;
+	if (net->ues) tower_strangers(net, here);
+}
+#endif
+
 bool tower_attach_ping(struct tower_link *t, uint16_t number, size_t size)
 {
 	enum { header = 20, icmp = 8 };
@@ -906,6 +928,7 @@ static void deliver(void *context, const uint8_t *sdu, size_t size)
 	if (t->state == TOWER_ATTACH_RECONF && t->done == (done_reconf | done_attach)) {
 		t->state = TOWER_ATTACH_ACTIVE;
 		if (kept(t)) kept(t)->here = true, kept(t)->texts = t->combined, kept(t)->pages = 0;
+		if (kept(t) && t->net->post.boxes) t->net->post.boxes[t->who].full = false;	/* signed in anew: one more try */
 	}
 	if (d->lcid != TOWER_DRB_LCID || (t->net->nb && t->waiting == before)) wipe(pdu, size);	/* else an answer lies there */
 }

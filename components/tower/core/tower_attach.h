@@ -179,6 +179,11 @@ bool tower_attach_retry(struct tower_link *t);
 
 /* An IPv4 packet of card who's phone becomes its answer in place (ping, DNS, a refusal). Returns its size, 0 for none. The 5G cell uses it too. */
 size_t tower_answer_ip(const struct tower_net *net, unsigned who, uint8_t *ip, size_t size, size_t capacity);
+#ifdef TOWER_HOST
+/* A packet of the PC's for none of the phones that are here (bit k: card k's) is dropped, or it holds up the others; the PC is told to end its connection. */
+void tower_strangers(const struct tower_net *net, uint32_t here);
+void tower_kept_strangers(const struct tower_net *net, unsigned count);	/* the same by net's ues */
+#endif
 /* The packets it was given, and those of them that it dropped: no plain IPv4 packet, a wrong checksum, not from the phone's address or to many. hops: the last one's. */
 extern struct tower_ip_count { uint32_t all, odd, sum, address; uint8_t hops; } tower_ip_count;
 

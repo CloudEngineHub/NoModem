@@ -3,7 +3,7 @@
 # same tone (even starts) or with two (odd ones), the others within 3 s. Then, each with a time limit: all are signed in and connected; each has its own pings back; a text to each,
 # one from each; one device vanishes, the others go on, and its place is free again; two strangers with a connected device's number but without its keys do not throw it out; one
 # that never says why it came loses its place; one that rests is called while the others are connected.
-import ctypes as C, os, struct, sys
+import ctypes as C, os, struct, sys, types
 import numpy as np
 import device, phone
 from device import Phone, esm, ping, udp
@@ -103,6 +103,8 @@ if N > 1:
         if z.rnti and air > z.grant + 7000: z.rnti, z.want = 0, True       # the cell let it go before
         return any('did not begin' in h for h in heard[mark:])
     until('a place without use is free', unused, 20 if N < 5 else 45); strangers.clear()
+    nobody = types.SimpleNamespace(ip=r.ip[:3] + b'\x63'); m = [udp(q, 7, 5000, b'nobody', src=(192, 0, 2, 1)) for q in (nobody, r)]; k = len(r.replies); pc.extend(m)
+    until('a packet behind one for nobody', lambda: any(x[28:] == m[1][28:] for x in r.replies[k:]), 4)
     for limit in 14, 4, 4:      # a server's packet for the one that is gone, then one for another: it does not wait long, and after the first time not at all
         m = [udp(q, 7, 5000, bytes([limit]) * 40, src=(192, 0, 2, 1)) for q in (lost, r)]; k = len(r.replies); pc.extend(m)
         until('a packet behind one for the lost one', lambda: any(x[28:] == m[1][28:] for x in r.replies[k:]), limit)
