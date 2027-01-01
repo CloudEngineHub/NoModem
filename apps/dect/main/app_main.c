@@ -20,6 +20,7 @@
 #include "dect_ip.h"
 #include "dect_phone.h"
 #include "phone_shell.h"
+#include "s3_lte_sec.h"
 #include "sdr_os.h"
 #include "tower_host.h"
 
@@ -33,6 +34,7 @@ static int64_t since;
 static struct dect_ip ip;
 static uint8_t down[DECT_IP_MOST];
 static size_t down_size;
+static uint32_t down_to;	/* the partner then */
 static MessageBufferHandle_t up;
 static int take(void *user, uint8_t *to)
 {
@@ -40,6 +42,11 @@ static int take(void *user, uint8_t *to)
 	(void)user;
 	if (size) memcpy(to, down, size), __atomic_store_n(&down_size, 0, __ATOMIC_RELEASE);
 	return (int)size;
+}
+/* On the radio's core, as take(): without the link it was for a packet must not wait, or the port is never read again. */
+static void drop(const struct dect_mac *m)
+{
+	if (!m->linked || !m->sink || m->peer != down_to) __atomic_store_n(&down_size, 0, __ATOMIC_RELEASE);
 }
 static void got(void *user, const uint8_t *packet, int size) { (void)user, (void)xMessageBufferSend(up, packet, (size_t)size, 0); }
 static void key(uint8_t c) { link.stop |= c > ' '; }
@@ -56,7 +63,7 @@ static void serve(bool fixed)
 		const size_t n = xMessageBufferReceive(up, packet, sizeof(packet), 0);
 		if (n) tower_host_up(packet, n);
 		/* While one waits the port is not read: the PC waits, too. */
-		if (!__atomic_load_n(&down_size, __ATOMIC_ACQUIRE)) __atomic_store_n(&down_size, tower_host_down(fixed ? whose : NULL, down, link.mac.linked && (fixed || ip.known) ? sizeof(down) : 0), __ATOMIC_RELEASE);
+		if (!__atomic_load_n(&down_size, __ATOMIC_ACQUIRE)) down_to = to, __atomic_store_n(&down_size, tower_host_down(fixed ? whose : NULL, down, link.mac.linked && (fixed || ip.known) ? sizeof(down) : 0), __ATOMIC_RELEASE);
 		if (!n) vTaskDelay(1);
 	}
 }
@@ -79,7 +86,7 @@ static void poll(struct dect_link *l)
 {
 	struct dect_mac *const m = &l->mac;
 	l->load = load;
-	if (online) dect_ip_out(&ip, m, l->frame);
+	if (online) drop(m), dect_ip_out(&ip, m, l->frame);
 	if (!load || !m->linked || m->waiting) return;
 	uint8_t *const to = m->out + dect_cvg_put(m->out, 0, NULL);
 	const int room = dect_mac_room(m) - 1;
@@ -109,6 +116,7 @@ static void radio(void *arg)
 	while (rc == 0 && !l->stop)
 		if (!dect_link_portable(l, 10) && !l->stop) P("dect: no fixed side heard\n");
 	told("RESULT", l);
+	wipe(l->mac.keys, sizeof(l->mac.keys));
 	runs = false;
 	vTaskDelete(NULL);
 }

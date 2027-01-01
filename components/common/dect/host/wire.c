@@ -130,11 +130,13 @@ OUT struct dect_mac *wire_side(bool fixed, const uint8_t *keys, uint32_t kept)
 	if (keys) dect_mac_secure(m, keys, kept, keep);
 	return m;
 }
+OUT void wire_side_search(struct dect_mac *m) { m->peer = 0, m->linked = false; }	/* as dect_link_portable() begins */
 OUT uint32_t wire_side_kept(const struct dect_mac *m) { return m->kept; }
 /* Data: the next piece, or with `again` the last one once more. */
 OUT int wire_side_make(struct dect_mac *m, int what, bool again, uint8_t *control, uint8_t *block)
 {
-	if (!again) m->on_way = m->held = false, m->through = 0, m->now = 1, m->waiting = 11, m->new_out = !m->new_out, m->sn_out = (m->sn_out + 1) & 0x3ff, memcpy(m->out, "hello there", 11);
+	if (!again && m->on_way) m->new_out = !m->new_out, m->sn_out = (m->sn_out + 1) & 0x3ff;	/* not confirmed: given up */
+	if (!again) m->on_way = m->held = false, m->through = 0, m->now = 1, m->waiting = 11, memcpy(m->out, "hello there", 11);
 	return dect_mac_make(m, what, control, block);
 }
 OUT int wire_side_hear(struct dect_mac *m, int type, const uint8_t *control, uint8_t *block, int size, char *said)

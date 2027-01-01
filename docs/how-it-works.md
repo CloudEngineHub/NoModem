@@ -100,7 +100,9 @@ there is no second network and no address translation.
 How the keys get into the devices the standard leaves open: here both boards are given the same ones. Each packet has a counter that must never come
 twice with the same keys. So a board stores in its flash a value that it has not reached yet, and goes on from there after a restart; the fixed side
 tells its counter in the beacon, and who joins begins above both. A packet that was changed, heard before or made without the keys is dropped. What
-release 1 does not cover: the control field in front of each packet is open, so someone who sends can disturb a link, but not read it or put data in.
+release 1 does not cover: the control field in front of each packet is open, so someone who sends can disturb a link, but not read it or put data in. And
+a board that searches cannot tell an old beacon from a new one if it has not heard that fixed side since it began to search: a recorded one can hold it for
+some seconds.
 The standard does not say clearly at which byte the cipher's block number 0 begins; we take the first ciphered one.
 
 **How it is tested:** by [DECT-NR-Plus-SDR](https://github.com/maximpenner/DECT-NR-Plus-SDR), an open program by Maxim Penner (AGPL-3.0). It reads
@@ -114,7 +116,7 @@ A filter for 1.9 GHz in the cable should help.
 **Where it leaves the standard:** before a random access a device must listen until the moment it sends, and send only if the channel is free.
 Our radio needs 0.036 ms to turn around (measured), and the program stops listening 0.15 ms before it sends. We found nothing in the standard
 that allows such a gap. So the app sends in a lab build only, for boards on a cable. Also
-missing: security, joining the good parts of a packet and its repeats, more than one link, and for IPv6 packets between devices and multicast.
+missing: joining the good parts of a packet and its repeats, more than one link, and for IPv6 packets between devices and multicast.
 
 ## Where to look in the code
 

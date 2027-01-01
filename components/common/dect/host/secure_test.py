@@ -103,6 +103,30 @@ hpc = unseal(request[2], PT, FT, None)[0]
 assert hpc > max(ft.kept(), pt.kept()) and again.hear(request)[0] == 'request' and back.hear(again.make(RESPONSE))[0] == 'response'
 unseal(again.make(DATA)[2], FT, PT, hpc), unseal(back.make(DATA)[2], PT, FT, hpc)
 
+# Others with the same keys: a second portable side asks while the first is linked, a second fixed one sends all it has: the link goes on, both ways.
+def other(kind, sender, receiver, hpc):
+    """A packet of theirs: ours without security, with their numbers, then sealed."""
+    control, plain = (lambda p: (bytearray(p[1]), p[2]))((plain_ft if kind in (BEACON, RESPONSE) else plain_pt).make(kind))
+    control[2:4] = b'\x77\x77'
+    top = b'\x01' + plain[1:4] + sender.to_bytes(4, 'big') if kind == BEACON else b'\x02\x10\x01' + receiver.to_bytes(4, 'big') + sender.to_bytes(4, 'big')
+    return 1 if kind == BEACON else 2, bytes(control), seal(top + plain[len(top):-11], sender, receiver, 0 if kind == BEACON else 1, hpc, 1)
+def talk(a, b, text):
+    for one, two in (a, b), (b, a): assert two.hear(one.make(DATA)) == ('data', b'hello there'), text
+ft, pt = Side(True), Side(False)
+pt.hear(ft.make(BEACON)), ft.hear(pt.make(REQUEST)), pt.hear(ft.make(RESPONSE))
+talk(ft, pt, 'the link')
+for high in 40, 1 << 20:
+    for kind, sender, receiver, hears in (REQUEST, 0x0a0b0c0d, FT, ft), (RELEASE, 0x0a0b0c0d, FT, ft), (BEACON, 0x0a0b0c0d, ALL, pt), (RESPONSE, 0x0a0b0c0d, PT, pt):
+        assert hears.hear(other(kind, sender, receiver, start + high))[0] == 'nothing'
+        talk(ft, pt, f'after {NAMES[kind]} of another')
+# A beacon that was heard once is not heard again, also while the board searches; another fixed side's is, with a lower counter.
+old, new = ft.make(BEACON), ft.make(BEACON)
+assert pt.hear(new)[0] == 'beacon'
+lib.wire_side_search(pt.me)
+assert pt.hear(old)[0] == pt.hear(new)[0] == 'nothing' and pt.hear(ft.make(BEACON))[0] == 'beacon'
+lib.wire_side_search(pt.me)
+assert pt.hear(other(BEACON, 0x0a0b0c0d, ALL, 7))[0] == 'beacon'
+
 # The portable side starts 50 times: the fixed one has no time to store anything before it answers.
 kept = again.kept()
 for i in range(50):

@@ -5,7 +5,8 @@
 #define DECT_PHONE_H_
 #include "dect_link.h"
 
-/* The keys of the network, 64 hex characters: integrity's, then the cipher's (part 4, 5.9.1; how they get to the devices it leaves open). In RAM only. From
+/* The keys of the network, 64 hex characters: integrity's, then the cipher's (part 4, 5.9.1; how they get to the devices it leaves open). In RAM only, a
+ * link has a copy of its own until it ends. From
  * the next start on nobody without them is heard. 0, or -1: malformed. NULL: forgets them. dect_link_keys(): NULL: there are none. */
 int dect_link_set_keys(const char *hex, size_t length);
 const uint8_t *dect_link_keys(void);

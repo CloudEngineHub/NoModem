@@ -90,12 +90,12 @@ static bool genuine(struct dect_mac *m, uint8_t *block, int size, int head, uint
 		if (told) count = (uint64_t)get32(ie + 1) << 12 | number;
 	} else if (beacon || block[0] >> 4 > 1) return false;
 	const uint64_t behind = m->rx - count;
-	if (beacon ? !told || (m->peer && count >> 12 <= m->beacon_hpc) : count <= m->rx && (behind > 63 || m->seen >> behind & 1)) return m->n.twice++, false;
+	if (beacon ? !told || (from == m->beacon_from && count >> 12 <= m->beacon_hpc) : count <= m->rx && (behind > 63 || m->seen >> behind & 1)) return m->n.twice++, false;
 	cipher(m, from, beacon ? 0xffffffff : m->device, count, body, (int)(block + size - body));
 	s3_lte_cmac(m->keys, block, (size_t)(size - mic_bytes), mic);
 	for (int i = 0; i < mic_bytes; i++) wrong |= mic[i] ^ block[size - mic_bytes + i];
 	if (wrong) return m->n.foreign++, false;
-	if (beacon) return m->beacon_hpc = (uint32_t)(count >> 12), m->hpc = m->hpc > m->beacon_hpc ? m->hpc : m->beacon_hpc, true;
+	if (beacon) return m->beacon_from = from, m->beacon_hpc = (uint32_t)(count >> 12), m->hpc = m->hpc > m->beacon_hpc ? m->hpc : m->beacon_hpc, true;
 	if (count > m->rx) m->seen = count - m->rx > 63 ? 1 : m->seen << (count - m->rx) | 1, m->rx = count;
 	else m->seen |= 1ULL << behind;
 	used(m, (uint32_t)(count >> 12), false);
@@ -217,7 +217,7 @@ enum dect_what dect_mac_heard(struct dect_mac *m, int type, const uint8_t *contr
 	if (type == 2 && (control[5] << 8 | control[6]) != m->id && (control[5] & control[6]) != 0xff) return DECT_NOTHING;
 	const uint32_t network = (get32(p) & 0xffffff00U) | control[1], from = header == BEACON_HEADER ? get32(p + 3) : header == UNICAST_HEADER ? get32(p + 6) : m->peer;
 	if (header == BEACON_HEADER ? m->fixed || (m->network && network != m->network) || (m->peer && from != m->peer) :
-	    header == UNICAST_HEADER ? get32(p + 2) != m->device || (!m->fixed && from != m->peer) : !m->linked || id != m->peer_id) return DECT_NOTHING;
+	    header == UNICAST_HEADER ? get32(p + 2) != m->device || ((!m->fixed || m->linked) && from != m->peer) : !m->linked || id != m->peer_id) return DECT_NOTHING;	/* (one link: another device must not move its counters) */
 	/* With keys nobody without them is heard, and the other way round. */
 	if (m->secure != !!(block[0] >> 4) || (m->secure && !genuine(m, block, size, 1 + sizes[header], from))) return DECT_NOTHING;
 	const uint8_t *const end = block + size - (m->secure ? mic_bytes : 0);
@@ -250,11 +250,11 @@ enum dect_what dect_mac_heard(struct dect_mac *m, int type, const uint8_t *contr
 		bool places = false;
 		uint8_t release = 1;
 		for (p += 10; (p = next(p, end, &kind, &length)) != NULL; p += length) {
-			if (kind == REQUEST && m->fixed && (!m->linked || from == m->peer)) what = DECT_REQUEST;
+			if (kind == REQUEST && m->fixed) what = DECT_REQUEST;
 			if (kind == RESPONSE && !m->fixed && length) what = p[0] >> 7 ? DECT_RESPONSE : DECT_REFUSED;
 			if (kind == CAPABILITY && length) release = p[0] & 31;
-			if (kind == RELEASE && m->linked && from == m->peer) what = DECT_RELEASE;
-			if (kind == ALLOCATION && length >= 8 && p[0] >> 6 == 3 && !(p[0] & 0x10)) {
+			if (kind == RELEASE && m->linked) what = DECT_RELEASE;
+			if (kind == ALLOCATION && !m->fixed && length >= 8 && p[0] >> 6 == 3 && !(p[0] & 0x10)) {
 				m->share.down = p[2], m->share.down_length = (uint8_t)((p[3] & 127) << (p[3] >> 7)), m->share.up = p[4], m->share.up_length = (uint8_t)((p[5] & 127) << (p[5] >> 7));
 				m->share.every = (p[0] >> 1 & 7) == 1 && p[6] ? p[6] : 1, m->share.sfn = p[0] & 1 && length > 6 + 2 * !!(p[0] >> 1 & 7) ? p[6 + 2 * !!(p[0] >> 1 & 7)] : -1, places = true;
 			}

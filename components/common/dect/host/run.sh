@@ -48,6 +48,7 @@ if [ $# -eq 0 ]; then
 	[ "$once" -ge 20 ] || bad=$((bad + 1))
 	python3 -I "$here/inet6_test.py" || bad=1
 	core=$repo/components/tower/core
+	sed -n '/^\/\* net, wire: packets/,/^\/\* A piece of load/p' "$repo/apps/dect/main/app_main.c" | sed '$d' > "$o/app_pc.inc"
 	# shellcheck disable=SC2086
 	cc $cf -Wall -Wextra -shared -DTOWER_HOST=1 -DS3_LTE_RLC_SDU_BYTES=1282 -I"$core/host" -I"$core" -I"$repo/components/modem/lte_ue" $inc -fvisibility=default -o "$o/libboard.so" "$here/pc_board.c" "$core/tower_host.c" && python3 -I "$here/pc_test.py" "$o/libboard.so" || bad=1
 	python3 -I "$here/secure_test.py" "$o/libwire.so" || bad=1

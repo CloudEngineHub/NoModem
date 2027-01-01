@@ -95,6 +95,7 @@ lte_ue_err_t lte_ue_hold(lte_ue_t *handle, const struct lte_ue_tower *tower, con
 	/* It joins again by itself after a lost link, with the same address: the end is that nobody is heard any more. */
 	while (rc == 0 && !link.stop && dect_link_portable(&link, 10)) {
 	}
+	wipe(link.mac.keys, sizeof(link.mac.keys));
 	me.busy = false, me.state = LTE_UE_STATE_IDLE;
 	return me.status.last_error = rc ? LTE_UE_ERR_RADIO_FAILED : ip.known || link.stop ? LTE_UE_OK : link.mac.n.beacons ? LTE_UE_ERR_NO_BEARER : LTE_UE_ERR_NO_TOWER;
 }

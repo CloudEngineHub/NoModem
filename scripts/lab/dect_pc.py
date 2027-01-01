@@ -48,7 +48,9 @@ def online(address, server, own):
     call('ip', '-6', 'address', 'flush', 'dev', 'dect0', 'scope', 'global')
     call('ip', '-6', 'address', 'add', address + '/128', 'dev', 'dect0', 'nodad')
     call('ip', '-6', 'route', 'replace', 'default', 'dev', 'dect0', 'metric', '5000')
-    if not own: return subprocess.run(['resolvectl', 'dns', 'dect0', server], check=False)
+    if not own:
+        try: return subprocess.run(['resolvectl', 'dns', 'dect0', server], check=False)
+        except FileNotFoundError: return print(f'no resolvectl here: to use names, set the name server {server} by hand', flush=True)
     call('mount', '-n', '-t', 'tmpfs', 'tmpfs', '/mnt')                            # seen here only, as all mounts from now on
     for name, text in ('resolv.conf', f'nameserver {server}\noptions timeout:10\n'), ('nsswitch.conf', 'hosts: files dns\n'):
         pathlib.Path('/mnt', name).write_text(text)
@@ -61,12 +63,13 @@ class Board:
 
     def __init__(self, port, interface, up):
         self.port, self.interface, self.up, self.address, self.asked = open_port(port), interface, up, None, None
-        self.count, self.why = {'up': 0, 'down': 0, 'broken': 0}, None
+        self.count, self.why, self.lock = {'up': 0, 'down': 0, 'broken': 0}, None, threading.Lock()
 
     def write(self, data):
-        while data:
-            if not select.select([], [self.port], [], 5)[1]: raise OSError('the board does not read')
-            data = data[os.write(self.port, data):]
+        with self.lock:                                                      # nothing gets into the middle of a packet
+            while data:
+                if not select.select([], [self.port], [], 5)[1]: raise OSError('the board does not read')
+                data = data[os.write(self.port, data):]
 
     def start(self, wire):
         self.write(b'q')                                                     # ends what may run

@@ -30,7 +30,7 @@ struct dect_mac {
 	/* Security: the integrity's key, then the cipher's, 16 bytes each. A packet's count is its HPC and 12 bits of sequence number. */
 	bool secure;
 	uint8_t keys[32];
-	uint32_t hpc, kept, beacon_hpc;	/* the highest we have used or heard; no packet of ours was ever above kept; the last beacon's */
+	uint32_t hpc, kept, beacon_hpc, beacon_from;	/* the highest we have used or heard; no packet of ours was ever above kept; the last beacon's, and whose it was */
 	void (*keep)(struct dect_mac *m);	/* stores kept, for good, now: at a request, and at the fixed side about once an hour */
 	uint64_t tx, rx, seen;		/* the last one sent, the highest heard; bit n: rx - n was heard */
 	/* User data: one piece waits until it is confirmed (then waiting is 0 again); what comes goes to in(). */

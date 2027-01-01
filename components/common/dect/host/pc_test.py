@@ -85,6 +85,41 @@ until(lambda: len(addresses) == 2)
 os.close(board)
 thread.join(3)
 assert not thread.is_alive() and isinstance(script.why, OSError), 'the board is gone'
+# The board's loop for `net` and `wire`: a packet waits, then the link goes, or it is another device's: it is dropped, and a key ends the loop.
+lib.board_serve.argtypes, lib.board_link.argtypes = [ctypes.c_bool], [ctypes.c_bool, ctypes.c_uint32]
+first, second = 0x55667788, 0x55667799
+for fixed in True, False:
+    board, far = pty.openpty()
+    tty.setraw(far), os.set_blocking(board, False)
+    lib.board_open(board), lib.board_link(True, first)
+    loop = threading.Thread(target=lib.board_serve, args=(fixed,), daemon=True)
+    loop.start()
+    one = packet(60, site, ours)                                             # for the first device
+    def give(): os.write(far, len(one).to_bytes(2, 'big') + one), until(lib.board_waits)
+    give()
+    assert lib.board_take() == ours[15], 'the packet for the device that is linked'
+    give(), lib.board_link(True, second)
+    until(lambda: not lib.board_waits())
+    lib.board_link(True, first), give(), lib.board_link(False, first)
+    until(lambda: not lib.board_waits())
+    os.write(far, b'q'), loop.join(3)
+    assert not loop.is_alive(), 'no key is read'
+    os.close(far), os.close(board)
+# A system without resolvectl; a key while a packet is on its way, in small pieces.
+def missing(*command, **more): raise FileNotFoundError(command[0][0])
+call, pc.call, run, pc.subprocess.run = pc.call, lambda *command, **more: None, pc.subprocess.run, missing
+pc.online('fd00::1', 'fd00::2', False)
+pc.call, pc.subprocess.run = call, run
+board, system, script, addresses, thread = port()
+write = os.write
+pc.os.write = lambda fd, data: (time.sleep(0.001), write(fd, data[:50]))[1]
+sender = threading.Thread(target=script.write, args=(packet(1000),), daemon=True)
+sender.start(), time.sleep(0.005), script.write(b'q'), sender.join()
+pc.os.write = write
+came, end = b'', time.monotonic() + 3
+while len(came) < 1001 and time.monotonic() < end:
+    if select.select([board], [], [], 0.1)[0]: came += os.read(board, 2000)
+assert came in (packet(1000) + b'q', b'q' + packet(1000)), 'a key inside a packet'
 # Its start: what runs is ended first; a board that does not read is no reason to wait for ever.
 board, system, script, addresses, thread = port()
 typed = b''
